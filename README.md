@@ -1,6 +1,6 @@
 # Pokecatch-guide
 
-Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.252](https://pokecatch-online.app/bundle/app.4fd8e4e847.js)，构建号 `19ed988358`，更新日志日期为 2026-12-16。完整校验值见 [model-data.js](model-data.js)。
+Poke'Catch 中文攻略工作台（基于原作者 [leibnizxu-ship-it/Pokecatch-guide](https://github.com/leibnizxu-ship-it/Pokecatch-guide) 的攻略站同步更新，非官方玩家工具）。当前规则来源为 [公开客户端 v0.6.252](https://pokecatch-online.app/bundle/app.4fd8e4e847.js)，构建号 `19ed988358`，更新日志日期为 2026-12-16。完整校验值见 [model-data.js](model-data.js)。
 
 [攻略站（23Byz 更新版）](https://23byz.github.io/Pokecatch-guide/) · [游戏](https://pokecatch-online.app/) · [主线速推图](images/main-story-guide.png)
 
