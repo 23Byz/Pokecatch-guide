@@ -4078,7 +4078,7 @@
           <li>v0.6.231 起并沿用至 v0.6.252：胡地、耿鬼、暴鲤龙、电龙、大钢蛇、黑鲁加、波士可多拉、电击兽、电击魔兽、迷唇姐和巨翅飞鱼用稀有宝石（340 碎片）；勾魂眼和大嘴娃用罕见宝石（170 碎片）。</li>
           <li>普通 Mega 保留原阶数。8 只至尊 Mega 使用至尊宝石，柜台不售，也不能合成。</li>
           <li>三池榜已按 v0.6.252 客户端稀有度重算，并纳入 <strong>50 只 Mega / 原始回归形态</strong>与卡洛斯 #650–721：传说 / 稀有 / 罕见·普通池各自按形态所在档位入池；8 只至尊 Mega 属至尊宝石池，不进三池。</li>
-          <li>配队规则修正：每队最多 1 只超级进化宝可梦（Mega 占唯一 Mega 位、需对应 Mega 石、<strong>不可交换</strong>），Mega 形态综合分统一 <strong>-4 分</strong>；首选为 Mega 时，次选/备选只列非 Mega 形态。</li>
+          <li>配队规则修正：每队最多 1 只超级进化宝可梦（Mega 占唯一 Mega 位、需对应 Mega 石、<strong>不可交换</strong>），Mega 形态综合分统一 <strong>-4 分</strong>；次选/备选同样按综合分排序，可含其他精灵的 Mega 形态（同种本体与其 Mega 不会重复出现）。</li>
           <li>神兽限制：精英 / 联盟每队最多 1 只传说；<strong>莱希拉姆 ↔ 焰白酋雷姆</strong>、<strong>捷克罗姆 ↔ 暗黑酋雷姆</strong> 不可同队（次选/备选已自动剔除互斥项）。</li>
           <li>综合分 = 地下 40% + 精英 35% + 糖果 25%（本地模拟百分位）；R5 天数按 15 颗宝石 × 单价 ÷ 450 碎片/天估算。二维 Top5 与 rankPools 同步重算。</li>
         </ul>
@@ -4094,7 +4094,7 @@
     renderBudget(true);
     if (activeGemRankTab === "byType") {
       gemRankContentEl.innerHTML = `
-        <p class="save-note" style="text-align:left;margin:0 0 8px;">三池榜已按 v0.6.252 稀有度重算并纳入 Mega 形态：Mega 占队伍唯一 Mega 位、需对应 Mega 石且不可交换（综合已扣 4 分）；首选为 Mega 时，对应分池榜的次选/备选只列非 Mega 形态。精英 / 联盟每队最多 1 只传说。</p>
+        <p class="save-note" style="text-align:left;margin:0 0 8px;">三池榜已按 v0.6.252 稀有度重算并纳入 Mega 形态：Mega 占队伍唯一 Mega 位、需对应 Mega 石且不可交换（综合已扣 4 分）；次选/备选同样按综合分排序，可含其他精灵的 Mega 形态（标为 Mega 形态，同种本体不重复）。精英 / 联盟每队最多 1 只传说。</p>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>宝石属性</th><th>传说池首选 (1000碎片)</th><th>稀有池首选 (340碎片)</th><th>罕见 / 普通池首选 (100~170碎片)</th></tr></thead>
@@ -4138,13 +4138,14 @@
       const pm = getPokeRichMeta(id, name);
       const types = arceusFormTypes(name) || pm.t || [];
       const flav = shortFlavor(pm.tr?.[1]);
+      const megaAlt = (model.mega || []).includes(id);
       return `<button type="button" class="gr-alt" data-qdex-id="${id}" title="查看 ${esc(name)} 深度解析">
           <img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
           <span class="gr-alt-info">
             <span class="gr-alt-label">${label}</span>
             <span class="gr-alt-name">${esc(name)}</span>
             <span class="gr-alt-types">${types.map((t) => typePillHtml(t)).join("")}</span>
-            <span class="gr-alt-flav">${flav ? `<b>${esc(flav)}</b>` : ""}${pm.b ? `<i>种族 ${pm.b}</i>` : ""}</span>
+            <span class="gr-alt-flav">${megaAlt ? "<b>Mega 形态</b>" : ""}${flav ? `<b>${esc(flav)}</b>` : ""}${pm.b ? `<i>种族 ${pm.b}</i>` : ""}</span>
           </span>
         </button>`;
     };

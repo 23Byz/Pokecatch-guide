@@ -147,6 +147,7 @@ test("three gem pools include Kalos, Mega forms and follow team rules", () => {
   const poolTiers = { legendary:[3], rare:[2], common:[1,0] };
   const supremeMegas = [71501,71502,73801,73811,73821,73831,73841,77191];
   const megaName = n => /^(超级|原始)/.test(n);
+  const megaAltCount = { legendary:0, rare:0, common:0 };
   for (const pool of ["legendary","rare","common"]) {
     const rows = guideData.generalRankUp[pool];
     assert.equal(rows.length,18);
@@ -160,10 +161,16 @@ test("three gem pools include Kalos, Mega forms and follow team rules", () => {
       assert.ok(!supremeMegas.includes(row.id),`至尊 Mega ${row.id} must stay outside the three shop pools`);
       if (row.mega) {
         const alts = row.alt.split(" / ").filter(Boolean);
-        assert.ok(alts.every(n => !megaName(n)),`${pool}/${row.typeId} Mega首选 alts must be non-Mega: ${row.alt}`);
         assert.ok(!alts.includes(row.name),`${pool}/${row.typeId} alt repeats main`);
         assert.match(row.reason,/占队伍唯一 Mega 位/);
         assert.match(row.reason,/已扣 4 分/);
+      }
+      // Other species' Mega forms are allowed (and expected) among alts.
+      for (const altName of row.alt.split(" / ").filter(Boolean)) {
+        if (megaName(altName)) {
+          assert.notEqual(altName,row.name,`${pool}/${row.typeId} alt repeats main Mega name`);
+          megaAltCount[pool]++;
+        }
       }
       // TEAM_APART: main and alt options must never be an official incompatible pair.
       const apart = [["焰白酋雷姆","莱希拉姆"],["暗黑酋雷姆","捷克罗姆"],["莱希拉姆","焰白酋雷姆"],["捷克罗姆","暗黑酋雷姆"]];
@@ -171,6 +178,14 @@ test("three gem pools include Kalos, Mega forms and follow team rules", () => {
     }
   }
   const row = (pool,type) => guideData.generalRankUp[pool].find(r => r.typeId === type);
+  assert.ok(megaAltCount.rare > 0,"rare pool alts should include other species' Mega forms");
+  assert.ok(megaAltCount.common > 0,"common pool alts should include other species' Mega forms");
+  assert.match(row("rare","water").alt,/超级巨沼怪/);
+  assert.match(row("rare","dark").alt,/超级暴鲤龙/);
+  assert.match(row("common","fighting").alt,/超级长耳兔/);
+  const waterAlts = row("rare","water").alt.split(" / ");
+  assert.ok(!waterAlts.includes("暴鲤龙"),"Mega main must not list its own base form in alts");
+  assert.ok(!(waterAlts.includes("巨沼怪") && waterAlts.includes("超级巨沼怪")),"base and its own Mega must not both appear in alts");
   assert.equal(row("legendary","fairy").name,"哲尔尼亚斯");
   assert.equal(row("legendary","dark").name,"伊裴尔塔尔");
   assert.match(row("legendary","ground").alt,/基格尔德/);

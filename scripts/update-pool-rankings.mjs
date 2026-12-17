@@ -29,9 +29,12 @@
 //   3. Team-rule adjustment: a Mega form competes for the single Mega slot in a team, needs its
 //      Mega Stone and cannot be traded, so its ranking composite is reduced by 4 points
 //      (displayed avg = composite - 4; ug/boss/tower keep their simulated percentiles).
-//      When the main pick is a Mega, 次选/备选 only lists non-Mega forms. Alternate picks never
-//      include the main pick's own base species (for Mega mains) or a TEAM_APART partner
-//      ([643 <-> 64602], [644 <-> 64601]: Reshiram/White Kyurem, Zekrom/Black Kyurem).
+//      次选/备选 (alt) lists are ranked by the same composite and may contain other species' Mega
+//      forms; they never repeat the main pick's own base species (so a Mega main excludes both its
+//      base form and itself, and a base main excludes its own Mega), and each base species appears
+//      at most once in a row's alts (base vs its own Mega are not listed together). Alternate picks
+//      never include a TEAM_APART partner ([643 <-> 64602], [644 <-> 64601]: Reshiram/White
+//      Kyurem, Zekrom/Black Kyurem).
 //   4. R5 day estimates use 15 gems x GEM_PRICE[tier] / 450 shards per day (the 15h/day pace
 //      used by the v0.6.1 reference table for 传说 gems: 15 * 1000 / 450 = 33.3 days).
 //      priority2D Top-5 lists are derived from the same scores (see buildPriority2D below).
@@ -174,7 +177,7 @@ function reasonFor(id, s) {
     : `v0.6.252 ${TIER_NAME[tier]}池（${model.UNDERGROUND.GEM_PRICE[tier]} 碎片）`);
   parts.push(`R5 需 ${days} 天（15 颗 ÷ ${SHARDS_PER_DAY} 碎片/天）`);
   parts.push(`本地模拟 地下 ${round1(s.underground)} / 精英 ${round1(s.elite)} / 糖果 ${round1(s.candy)}，综合 ${round1(s.composite)}`);
-  if (mega) parts.push('次选/备选仅列非 Mega 形态');
+  if (mega) parts.push('次选/备选可含其他精灵的 Mega 形态，不与同种本体重复');
   for (const [a, b] of TEAM_APART) {
     if (id === a) parts.push(`与 ${nameOf(b)} 不可同队`);
     if (id === b) parts.push(`与 ${nameOf(a)} 不可同队`);
@@ -201,14 +204,19 @@ for (const pool of POOLS) {
     const types = engine.monInfo(main).t;
     const days = daysFor(main);
     const mainMega = isMega(main);
-    const alts = rest.filter((id) => {
-      if (mainMega && (isMega(id) || baseOf(id) === baseOf(main))) return false;
-      if (isApart(main, id)) return false;
-      return true;
-    });
+    const alts = [];
+    const usedBase = new Set([baseOf(main)]);
+    for (const id of rest) {
+      if (isApart(main, id)) continue;
+      const b = baseOf(id);
+      if (usedBase.has(b)) continue; // skip main's own species and base/Mega sibling duplicates
+      usedBase.add(b);
+      alts.push(id);
+      if (alts.length >= 5) break;
+    }
     generalRankUp[pool].push({
       typeId, id: main, name: nameOf(main),
-      alt: alts.slice(0, 5).map(nameOf).join(' / '),
+      alt: alts.map(nameOf).join(' / '),
       gems: types.map((t) => TYPE_ZH[t]).join(' / '),
       mega: mainMega,
       ug: round1(s.underground), boss: round1(s.elite), tower: round1(s.candy),
