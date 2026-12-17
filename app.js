@@ -381,7 +381,7 @@
     const monsByUid = new Map(mons.map(m => [m.uid, m]));
     const teamMons = (saveObj.team || []).map(uid => monsByUid.get(uid)).filter(Boolean);
     const dexCount = [...dexOwnedSet].filter(id => id >= 1 && id <= 721).length;
-    const lv100Count = (saveObj.mons || []).filter((m) => (m.level || 0) >= 100).length;
+    const lv100Count = mons.filter((m) => (m.level || 0) >= 100).length;
 
     return {
       trainerName: `${saveObj.trainer?.name || "训练师"}#${saveObj.trainer?.tag || "0000"}`,
@@ -820,6 +820,7 @@
     lastAppliedSig = sanitizedJson;
     window._bossOptCache?.clear();
     window._leagueOptCache?.clear();
+    window._trainOptCache?.clear();
 
     try {
       localStorage.setItem(CACHE_SAVE_KEY, sanitizedJson);
@@ -869,6 +870,7 @@
     lastAppliedSig = "";
     window._bossOptCache?.clear();
     window._leagueOptCache?.clear();
+    window._trainOptCache?.clear();
     errorEl.hidden = true;
     optPoolEl.value = "live";
     try {
@@ -1697,7 +1699,7 @@
   };
 
   function populateOptTargets() {
-    const bossLike = activeOptMode === "boss" || activeOptMode === "mraid";
+    const bossLike = activeOptMode === "boss" || activeOptMode === "mraid" || activeOptMode === "train";
     if (optBossTierEl) {
       optBossTierEl.hidden = !bossLike && activeOptMode !== "league";
       if (!window._bossTierHtmlBackup) window._bossTierHtmlBackup = optBossTierEl.innerHTML;
@@ -1725,7 +1727,7 @@
       }
     }
     const EXTRA = window.POKECATCH_EDISON_EXTRA || null;
-    if (activeOptMode === "boss") {
+    if (activeOptMode === "boss" || activeOptMode === "train") {
       optTargetEl.innerHTML = renderBossOptGroups("id");
     } else if (activeOptMode === "mraid") {
       optTargetEl.innerHTML = renderMegaRaidOptGroups();
@@ -1934,28 +1936,310 @@
   let candySave;
   for (const input of [candyDay, candyCamp, candyCap]) input.addEventListener("change", renderOptimizer);
 
+  function trainTasteLabel(stat) {
+    return stat === "spa" ? "涩·特攻" : "辣·物攻";
+  }
+
+  function renderTrainTargetPlan() {
+    const T = window.POKECATCH_TRAINING;
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    if (!T || !SIM) return;
+    const bossId = Number(optTargetEl.value);
+    const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
+    const bossShort = boss.name.split(" (")[0];
+    const bossBaseId = baseSpeciesId(boss.id);
+    const rawTier = Math.max(0, Math.min(6, Number(optBossTierEl?.value || 0) || 0));
+    const noEliteMode = boss.hasElite === false && rawTier >= 1;
+    const selectedTier = noEliteMode ? 0 : rawTier;
+    const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "异色"];
+    const tierLabel = eliteLabels[selectedTier] || eliteLabels[0];
+    const simTier = selectedTier;
+    const night = optNightEl.checked;
+    const useStatus = Boolean(optStatusEl ? optStatusEl.checked : true);
+    const maxLeg = simTier >= 1 ? 1 : 6;
+    const wrCls = (wr) => (wr >= 85 ? "tag-teal" : wr >= 40 ? "tag-gold" : "tag-red");
+    const moveNameOf = (key) => window.POKECATCH_MODEL?.moveNames?.[key] || key || "主攻招式";
+    const tierName = (idx) => T.TIER_NAMES[idx] || `T${idx}`;
+
+    // 只用存档已有宝可梦（collection 已合并仓库/队伍、培育屋、地下探索并去重）。
+    const records = T.potentialCandidates(importedSave.mons, {
+      info: (id) => SIM.monInfo(id),
+      nameOf: (id) => getMonName(id)
+    });
+    const potCands = records.filter((r) => baseSpeciesId(r.id) !== bossBaseId);
+    const currentRoster = getCandidateRoster("save").filter((m) => baseSpeciesId(m.id) !== bossBaseId);
+
+    if (!potCands.length) {
+      optSummaryEl.innerHTML = `<div class="cave-rules">你的存档里没有可用于挑战 <strong>${esc(bossShort)}</strong> 的宝可梦（同种 / 互斥 / 形态限制已排除）。</div>`;
+      optTestedTiersEl.innerHTML = "";
+      optBestTeamEl.innerHTML = "";
+      optTableHeadEl.innerHTML = "";
+      optTableBodyEl.innerHTML = "";
+      return;
+    }
+
+    const saveSig = `${importedSave.mons.length}:${importedSave.dexCount}:${importedSave.lv100Count}:${importedSave.trainerName}`;
+    const potSig = potCands.map((r) => `${r.spec.id}:${r.spec.shiny ? 1 : 0}:${r.spec.shinyBonus}`).join(",");
+    const curSig = currentRoster.map((m) => `${m.id}:${m.level}:${m.rank}:${m.shiny ? 1 : 0}`).join(",");
+    const cache = (window._trainOptCache ||= new Map());
+    const optOpts = {
+      maxLeg,
+      night: night ? true : undefined,
+      useStatus,
+      isLegal: (chosen, cand) => isLegalTeamMember(chosen, cand, bossBaseId)
+    };
+    const getPlan = (kind, specs, sig) => {
+      const key = `train:${kind}:${boss.id}:${simTier}:${night ? 1 : 0}:${useStatus ? 1 : 0}:${maxLeg}:${saveSig}:${sig}`;
+      if (cache.has(key)) return cache.get(key);
+      let res = null;
+      if (specs.length && SIM.hasBoss?.(boss.id) && typeof SIM.optimizeBossSquad === "function") {
+        res = SIM.optimizeBossSquad(boss.id, simTier, specs, optOpts);
+      }
+      if (cache.size > 24) cache.clear();
+      cache.set(key, res);
+      return res;
+    };
+
+    const potSpecs = potCands.map((r) => r.spec);
+    const potRes = getPlan("pot", potSpecs, potSig);
+    const curSpecs = currentRoster.map((m) => ({
+      id: m.id,
+      level: m.level || 100,
+      rank: m.rank || 0,
+      shiny: Boolean(m.shiny),
+      shinyBonus: m.shinyBonus,
+      taste: m.saveTaste || null
+    }));
+    const curRes = curSpecs.length ? getPlan("cur", curSpecs, curSig) : null;
+
+    if (!potRes || !potRes.squad?.length) {
+      optSummaryEl.innerHTML = `<div class="cave-rules">当前目标 <strong>${esc(bossShort)} · ${tierLabel}</strong> 暂时无法用存档宝可梦完成模拟（可能该首领暂无对应阶段模型）。</div>`;
+      optTestedTiersEl.innerHTML = "";
+      optBestTeamEl.innerHTML = "";
+      optTableHeadEl.innerHTML = "";
+      optTableBodyEl.innerHTML = "";
+      return;
+    }
+
+    const recById = new Map(records.map((r) => [r.id, r]));
+    const teamRecs = potRes.squad.map((sp) => recById.get(sp.id)).filter(Boolean);
+    const teamIdSet = new Set(teamRecs.map((r) => r.id));
+    const scored = potCands
+      .map((rec) => ({
+        rec,
+        sc: SIM.scoreMonForBoss(boss.id, simTier, rec.spec, night ? { night: true } : undefined)
+      }))
+      .filter((x) => x.sc);
+    const scoreById = new Map(scored.map((x) => [x.rec.id, x.sc]));
+    const gemSummary = T.summarizeGemNeeds(teamRecs, importedSave.underGems);
+    const potSim = potRes.sim;
+    const curSim = curRes?.sim || null;
+    const isDone = (rec) => rec.current.level >= 100 && rec.current.rank >= 5;
+    const fullyReady = teamRecs.filter(isDone).length;
+
+    const roleText = (rec, sc) => {
+      const parts = [];
+      if (sc) {
+        if (sc.eff >= 4) parts.push("×4 绝佳克制");
+        else if (sc.eff >= 2) parts.push("×2 属性克制");
+        else if (sc.eff > 0 && sc.eff < 1) parts.push("抗性承伤");
+        if (sc.dotType) parts.push(sc.dotType === "poison" ? "毒伤/降特攻" : "灼烧/降物攻");
+        if (sc.hasRealCC && !sc.dotType) parts.push("控场");
+        parts.push(moveNameOf(sc.moveKey));
+      } else {
+        parts.push("补位");
+      }
+      return parts.join(" · ");
+    };
+
+    const gemGapText = (rec, gem) => {
+      if (!gem || gem.need <= 0) return "阶数已达 R5";
+      const head = `R${rec.current.rank}→R5 需 <strong>${gem.need}</strong> 颗${tierName(gem.tier)}宝石`;
+      if (gem.missing <= 0) return `${head}（库存可抵 ${gem.covered} 颗，足够）`;
+      const covered = gem.covered ? `（库存抵 ${gem.covered} 颗，` : "（缺 ";
+      const price = gem.price ? ` · 约 ${gem.price.toLocaleString("zh-CN")} 金币` : "";
+      return `${head}${covered}缺 ${gem.missing} 颗${price}）`;
+    };
+
+    const delta = curSim ? potSim.winRate - curSim.winRate : null;
+    const curLv100 = teamRecs.filter((r) => r.current.level >= 100).length;
+    const curR5 = teamRecs.filter((r) => r.current.rank >= 5).length;
+
+    optSummaryEl.innerHTML = `
+      <div class="opt-kpi-row">
+        <div class="opt-kpi-box">
+          <div class="opt-kpi-label">定向目标 · ${tierLabel}</div>
+          <div class="opt-kpi-val">${esc(bossShort)} <span class="tag tag-muted">${(boss.types || []).map((t) => typeNameMap[t] || t).join("/")}</span></div>
+          <div class="train-sub">血量 <strong>${(potSim.bossHp || 0).toLocaleString("zh-CN")} HP</strong> · ${simTier >= 1 ? "限 1 传说" : "不限传说"} · 每队限 1 Mega${noEliteMode ? " · 无独立精英已按普通" : ""}</div>
+        </div>
+        <div class="opt-kpi-box">
+          <div class="opt-kpi-label">存档升满后 · 预计胜率</div>
+          <div class="opt-kpi-val"><span class="tag ${wrCls(potSim.winRate)}">胜率 ${potSim.winRate}%</span> <span class="tag tag-cobalt">均 ${potSim.avgTurns} 回合</span></div>
+          <div class="train-sub">均倒 ${potSim.avgKOs} 只 · 100 局本地模拟（Lv.100 / R5 / 主攻口味 +20%）</div>
+        </div>
+        <div class="opt-kpi-box">
+          <div class="opt-kpi-label">对比 · 当前存档直接打</div>
+          <div class="opt-kpi-val">${curSim ? `<span class="tag ${wrCls(curSim.winRate)}">胜率 ${curSim.winRate}%</span> <span class="tag tag-muted">均 ${curSim.avgTurns} 回合</span>` : `<span class="tag tag-muted">无可用队伍</span>`}</div>
+          <div class="train-sub">${curSim ? `不培养直接打；升满后 ${delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : "±0"} 个百分点 · 现有 ${curLv100}/6 满级、${curR5}/6 R5` : "当前存档没有满足规则的 6 人队"}</div>
+        </div>
+        <div class="opt-kpi-box">
+          <div class="opt-kpi-label">培养缺口（推荐 6 人）</div>
+          <div class="opt-kpi-val"><span class="tag ${gemSummary.total.missing ? "tag-gold" : "tag-teal"}">${gemSummary.total.need > 0 ? (gemSummary.total.missing ? `仍缺 ${gemSummary.total.missing} 颗宝石` : `需 ${gemSummary.total.need} 颗宝石 · 库存充足`) : "阶数已全满"}</span>${gemSummary.total.price ? ` <span class="tag tag-cobalt">约 ${gemSummary.total.price.toLocaleString("zh-CN")} 金币</span>` : ""}</div>
+          <div class="train-sub">共需 ${gemSummary.total.need} 颗 · 库存可抵 ${gemSummary.total.covered} 颗 · 队伍已满配 ${fullyReady}/6</div>
+        </div>
+      </div>`;
+
+    optBestTeamEl.innerHTML = teamRecs
+      .map((rec, i) => {
+        const cur = rec.current;
+        const gem = gemSummary.perMon[rec.id];
+        const lvGap = Math.max(0, 100 - cur.level);
+        const done = isDone(rec);
+        const altNote = cur.shiny && cur.normalBest && (cur.normalBest.level > cur.level || cur.normalBest.rank > cur.rank)
+          ? ` · 同种另有非异色 Lv.${cur.normalBest.level} R${cur.normalBest.rank}（更省资源但上限低）`
+          : "";
+        const badgeHtml = `
+          <span class="tag ${done ? "tag-teal" : "tag-gold"}">${done ? "已满配" : "需培养"}</span>
+          <span class="tag tag-cobalt">现 Lv.${cur.level}${cur.rank ? ` R${cur.rank}` : ""}${cur.count > 1 ? ` · 持 ${cur.count} 只` : ""}</span>
+          <span class="tag tag-muted">→ Lv.100 · R5</span>${cur.shiny ? `<span class="tag tag-gold">异色 +${Math.round(rec.current.shinyBonus * 100)}%</span>` : ""}`;
+        const metaLeft = `目标口味 <strong>${trainTasteLabel(rec.spec.tasteStat)} +20%</strong>${rec.isMega ? " · Mega 位" : ""}${rec.isLegend ? " · 传说位" : ""}`;
+        const metaRight = done
+          ? `Lv.100 · R5 已达成`
+          : `还差 ${lvGap ? `Lv.+${lvGap}` : ""}${lvGap && gem?.need ? " · " : ""}${gem?.need ? `${gem.need} 颗${tierName(gem.tier)}宝石` : ""}`;
+        return renderRichPokeCard({
+          id: rec.id,
+          name: rec.name,
+          slotLabel: `#${i + 1}`,
+          slotTone: "is-red",
+          badgeHtml,
+          shiny: cur.shiny,
+          reason: `${roleText(rec, scoreById.get(rec.id))}${altNote}`,
+          metaLeft,
+          metaRight
+        });
+      })
+      .join("");
+
+    // 培养路线：未达标的按核心输出评分优先，已达标放最后。
+    const routeRecs = teamRecs.slice().sort((a, b) => {
+      const da = isDone(a), db = isDone(b);
+      if (da !== db) return da ? 1 : -1;
+      return (scoreById.get(b.id)?.value || 0) - (scoreById.get(a.id)?.value || 0);
+    });
+    const stepsHtml = routeRecs
+      .map((rec, idx) => {
+        const cur = rec.current;
+        const gem = gemSummary.perMon[rec.id];
+        const lvGap = Math.max(0, 100 - cur.level);
+        const done = isDone(rec);
+        const sc = scoreById.get(rec.id);
+        const stepTag = done ? `<span class="tag tag-teal">已达标</span>` : `<span class="tag tag-gold">待培养</span>`;
+        const shinyBit = cur.shiny ? ` · 异色 +${Math.round(cur.shinyBonus * 100)}%` : "";
+        return `<li class="train-step">
+          <div class="train-step-head"><strong>${idx + 1}. ${esc(rec.name)}</strong> ${stepTag} <span class="tag tag-muted">${esc(roleText(rec, sc))}</span></div>
+          <div class="train-step-line">现有 <strong>Lv.${cur.level} · R${cur.rank}</strong>${shinyBit}${cur.count > 1 ? ` · 持有 ${cur.count} 只` : ""} → 目标 <strong>Lv.100 · R5 · ${trainTasteLabel(rec.spec.tasteStat)} +20%</strong></div>
+          <div class="train-step-line">${done ? "等级与阶数已满，只需确认口味方块 +20% 即可上阵。" : `等级${lvGap ? `还差 <strong>${lvGap}</strong> 级` : "已满级"}；${gemGapText(rec, gem)}`}</div>
+        </li>`;
+      })
+      .join("");
+
+    const tierRows = gemSummary.byTier.length
+      ? `<div class="train-gem-pool">${gemSummary.byTier
+          .map((t) => `<span class="tag ${t.missing ? "tag-gold" : "tag-teal"}">${t.name}宝石：需 ${t.need} · 库存抵 ${t.covered}${t.missing ? ` · 缺 ${t.missing}${t.price ? `（约 ${t.price.toLocaleString("zh-CN")} 金币）` : ""}` : " · 充足"}</span>`)
+          .join(" ")}</div>`
+      : "";
+
+    const bvAll = window.POKECATCH_EDISON_EXTRA?.bossVariants?.[boss.id] || null;
+    const curVars = bvAll?.[selectedTier]?.variants || [];
+    const selectedVar = curVars.find((v) => v.tag === "稳刷推荐") || curVars[0];
+    const theoryHtml = selectedVar?.ids?.length
+      ? `<div class="train-theory">
+          <div class="train-theory-head"><strong>理论满配稳刷队对照</strong> <span class="tag tag-muted">${esc(selectedVar.tag || "推荐")} · ${esc(selectedVar.tier || "R5 满配")} · 旧测 ${selectedVar.wr}%</span></div>
+          <div class="train-theory-chips">${selectedVar.ids
+            .map((id, i) => {
+              const has = importedSave.ownedById.has(id);
+              return `<span class="tag ${has ? "tag-teal" : "tag-gold"}">${esc(selectedVar.names?.[i] || getMonName(id))}${has ? " ✓已有" : " · 未拥有"}</span>`;
+            })
+            .join("")}</div>
+        </div>`
+      : "";
+
+    optTestedTiersEl.innerHTML = `<div class="variant-compare-panel train-panel">
+      <div class="variant-compare-title">
+        <span>培养路线 · ${esc(bossShort)}（${tierLabel}）</span>
+        <span class="tag tag-muted">只用存档已有宝可梦（含队伍 / 培育屋 / 地下探索）· 满配 = Lv.100 · R5 · 主攻口味 +20%</span>
+      </div>
+      <ol class="train-steps">${stepsHtml}</ol>
+      ${tierRows}
+      <div class="train-foot">等级通过战斗 / 糖果提升，本表只估算升阶宝石与金币；库存按宝石类型与阶级逐只扣减，未计石板与至尊宝石。</div>
+      ${theoryHtml}
+    </div>`;
+
+    optTableHeadEl.innerHTML = `<th>排名</th><th>你的宝可梦（现状）</th><th>目标口味</th><th>最佳招式</th><th>克制</th><th>升阶缺口</th><th>目标评分</th>`;
+    const tableList = scored
+      .slice()
+      .sort((a, b) => {
+        const pa = teamIdSet.has(a.rec.id) ? 0 : 1;
+        const pb = teamIdSet.has(b.rec.id) ? 0 : 1;
+        return pa - pb || b.sc.value - a.sc.value;
+      })
+      .slice(0, 14);
+    optTableBodyEl.innerHTML = tableList
+      .map(({ rec, sc }, idx) => {
+        const cur = rec.current;
+        const picked = teamIdSet.has(rec.id);
+        const need = T.gemsNeededFrom(cur.rank);
+        const gap = need > 0 ? `${need} 颗${tierName(rec.gemTier)}宝石` : "阶数已满";
+        return `<tr class="${picked ? "is-picked-row" : ""}">
+          <td class="boss-id">#${idx + 1}</td>
+          <td class="boss-name">${esc(rec.name)}${cur.shiny ? " ★" : ""} <span class="tag tag-muted">Lv.${cur.level}${cur.rank ? ` R${cur.rank}` : ""}${cur.count > 1 ? ` ×${cur.count}` : ""}</span> ${picked ? `<span class="tag tag-gold">入选</span>` : ""}</td>
+          <td><span class="tag tag-cobalt">${trainTasteLabel(rec.spec.tasteStat)} +20%</span></td>
+          <td>${esc(moveNameOf(sc.moveKey))}</td>
+          <td><span class="tag ${sc.eff >= 2 ? "tag-teal" : "tag-muted"}">×${sc.eff}</span></td>
+          <td>${gap}</td>
+          <td><span class="tag ${picked ? "tag-gold" : "tag-cobalt"}">${Math.round(sc.value)}</span></td>
+        </tr>`;
+      })
+      .join("");
+  }
+
   function renderOptimizer() {
     const isCandy = activeOptMode === "candy";
+    const isTrain = activeOptMode === "train";
     document.getElementById("candy-plan").hidden = !isCandy;
     const shield = activeOptMode === "world" && optTargetEl.value.startsWith("shield");
     optNightEl.disabled = shield || activeOptMode === "bloc";
-    optStatusEl.disabled = activeOptMode !== "boss" && activeOptMode !== "mraid";
-    optTasteEl.disabled = shield || (optPoolEl.value === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
+    optStatusEl.disabled = activeOptMode !== "boss" && activeOptMode !== "mraid" && !isTrain;
+    if (optPoolEl) optPoolEl.disabled = isTrain;
+    optTasteEl.disabled = isTrain || shield || (optPoolEl.value === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
     window.GuideModels.modeNote(activeOptMode, importedSave);
-    const poolMode = optPoolEl.value;
+    const poolMode = isTrain ? "save" : optPoolEl.value;
     const live = poolMode === "live";
     const poolLabel = poolMode === "save" ? "我的存档" : "实时配队 · 含 Mega";
     const night = optNightEl.checked;
     const tasteMult = optTasteEl.disabled ? 1 : Number(optTasteEl?.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
-    if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
+    if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save" || isTrain;
     if (optTestedTiersEl) optTestedTiersEl.innerHTML = "";
+
+    if (isTrain && !importedSave) {
+      optSummaryEl.innerHTML = `<div class="cave-rules">尚未同步存档——「定向培养」只能从你已有的宝可梦（含队伍、培育屋、地下探索）里出方案。请先到「总览与存档」同步或导入 JSON 存档。</div>`;
+      optBestTeamEl.innerHTML = "";
+      optTableHeadEl.innerHTML = "";
+      optTableBodyEl.innerHTML = "";
+      return;
+    }
 
     if (poolMode === "save" && !importedSave) {
       optSummaryEl.innerHTML = `尚未同步存档——请先在「总览与存档」同步，或切换回「理论候选阵容 / 排除传说」。`;
       optBestTeamEl.innerHTML = "";
       optTableHeadEl.innerHTML = "";
       optTableBodyEl.innerHTML = "";
+      return;
+    }
+
+    if (isTrain) {
+      renderTrainTargetPlan();
       return;
     }
 
@@ -2858,6 +3142,12 @@
           }
         )
         .join("");
+      if (importedSave && optTestedTiersEl) {
+        optTestedTiersEl.insertAdjacentHTML(
+          "beforeend",
+          `<div style="margin-top:10px;display:flex;justify-content:flex-end;"><button type="button" class="btn-secondary" data-train-jump="${boss.id}:${selectedTier}" style="padding:5px 12px;font-size:0.8rem;">用我的存档「定向培养」→</button></div>`
+        );
+      }
     } else if (activeOptMode === "cave") {
       const theme = caveThemeTargets.find((c) => c.id === optTargetEl.value) || caveThemeTargets[0];
       const EDISON_UG = window.POKECATCH_EDISON_DATA?.underground?.[theme.id] || null;
@@ -3975,12 +4265,31 @@
   optModeTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-opt-mode]");
     if (!btn) return;
-    activeOptMode = btn.dataset.optMode;
+    const prevMode = activeOptMode;
+    const prevTarget = optTargetEl?.value || "";
+    const nextMode = btn.dataset.optMode;
+    if (nextMode === "train" && prevMode !== "train") {
+      window._optBeforeTrain = { pool: optPoolEl?.value || "live", taste: optTasteEl?.value || "1" };
+      if (optPoolEl) optPoolEl.value = "save";
+      if (optTasteEl) optTasteEl.value = "1.2";
+    }
+    if (prevMode === "train" && nextMode !== "train" && window._optBeforeTrain) {
+      if (optPoolEl) optPoolEl.value = window._optBeforeTrain.pool || "live";
+      if (optTasteEl) optTasteEl.value = window._optBeforeTrain.taste || "1";
+      window._optBeforeTrain = null;
+    }
+    activeOptMode = nextMode;
     if (activeOptMode === "mraid" && optBossTierEl && Number(optBossTierEl.value || 0) === 0) {
       optBossTierEl.value = "1";
     }
+    if (activeOptMode === "train" && optBossTierEl && Number(optBossTierEl.value || 0) === 0) {
+      optBossTierEl.value = "6";
+    }
     syncOptModeButtons();
     populateOptTargets();
+    if (prevTarget && optTargetEl && [...optTargetEl.options].some((o) => o.value === prevTarget)) {
+      optTargetEl.value = prevTarget;
+    }
     renderOptimizer();
   });
   optTargetEl.addEventListener("change", renderOptimizer);
@@ -5516,6 +5825,13 @@
     const lgJump = e.target.closest("[data-kalos-opt-league]");
     if (lgJump) {
       jumpToOptimizerTarget("league", lgJump.dataset.kalosOptLeague);
+      return;
+    }
+    const trainJump = e.target.closest("[data-train-jump]");
+    if (trainJump) {
+      const [bid, tier] = trainJump.dataset.trainJump.split(":");
+      if (optBossTierEl) optBossTierEl.value = tier || "6";
+      jumpToOptimizerTarget("train", bid);
       return;
     }
   });

@@ -2389,3 +2389,18 @@ button.variant-card.is-clickable.is-rec { box-shadow:0 0 0 2px rgba(21,128,61,0.
 .gem-budget label {display:grid;gap:4px}
 #budget-id {max-width:100%;width:210px}
 @media (max-width:850px) {.gem-budget {grid-template-columns:1fr}}
+
+/* 定向培养（Targeted Training） */
+.train-sub { font-size: 0.75rem; color: var(--ink-soft); margin-top: 2px; line-height: 1.55; }
+.train-panel { margin-top: 12px; }
+.train-steps { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+.train-step { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-subtle); }
+.train-step-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.85rem; }
+.train-step-line { font-size: 0.78rem; color: var(--ink-soft); margin-top: 3px; line-height: 1.65; }
+.train-step-line strong { color: var(--ink); }
+.train-gem-pool { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.train-foot { font-size: 0.74rem; color: var(--ink-soft); margin-top: 8px; line-height: 1.55; }
+.train-theory { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.train-theory-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.82rem; }
+.train-theory-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.data-table tr.is-picked-row { background: rgba(214, 158, 46, 0.07); }

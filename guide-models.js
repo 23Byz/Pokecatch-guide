@@ -35,6 +35,27 @@
     return rate*(M.berries[berry] || 1);
   }
 
+  // 存档里“确实拥有”的宝可梦：仓库/队伍 (save.mons) + 培育屋 + 地下探索派出。
+  // 按 uid 去重，避免同一只被重复计算（fmt 2 压缩格式下这些字段仍在最外层）。
+  function allOwnedMons(save) {
+    const out = [];
+    const seenUid = new Set();
+    const push = (raw) => {
+      if (!raw || raw.id == null) return;
+      if (raw.uid != null) {
+        if (seenUid.has(raw.uid)) return;
+        seenUid.add(raw.uid);
+      }
+      out.push(raw);
+    };
+    for (const m of save?.mons || []) push(m);
+    for (const entry of save?.pension?.mons || []) push(entry?.mon || entry);
+    for (const slot of save?.under?.slots || []) {
+      for (const m of slot?.mons || []) push(m);
+    }
+    return out;
+  }
+
   function collection(save, regions) {
     const dexOwnedSet = new Set(), shinyIds = new Set(), shinyProgress = {}, ownedById = new Map();
     for (const [key, entry] of Object.entries(save.dex || {})) {
@@ -58,7 +79,7 @@
       shinyProgress[r.id] = { n, total, bonus: step * (MAX / STEPS),
         next: step === STEPS ? 0 : Math.ceil((step+1)*total/STEPS) - n };
     }
-    const mons = save.mons.map(raw => {
+    const mons = allOwnedMons(save).map(raw => {
       const id = Number(raw.id), base = baseOf(id);
       const region = regions.find(r => base >= r.start && base <= r.end);
       const shinyBonus = raw.shiny ? (region && raw.uid ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
@@ -119,6 +140,7 @@
       candy:'今日属性由服务器下发，可在顶栏手选。每 5 层休整，每 10 层得 5 颗神奇糖，50 层到达每日上限。下方为历史阵容与推层估算。',
       league:'每区连续挑战多位训练家。按候选阵容抽样模拟，先看胜率最低的一战。理论闪光按 +10% 估计，存档按地区图鉴计算。',
       world:'破盾用较高的攻击端计算，闪光固定加 10%。每天最多 3 次，实际护盾进度与加成以服务器为准。',
+      train:'定向培养：只用你存档中已有的宝可梦（仓库与队伍、培育屋、地下探索派出），按目标把每只拉到 Lv.100 · R5 · 主攻口味 +20% 后，求解最高胜率的 6 人队，并列出每只还差的等级、升阶宝石与金币。只使用你实际拥有的形态，不假设未拥有的 Mega 或异色。',
       bloc:'限时 '+b.RIPOSTE_S+' 秒，普攻约每 '+b.HIT_S+' 秒一次，特殊攻击每 '+b.SPECIAL_S+' 秒一次。首领每 '+b.BOSS_S+' 秒出手。'
     };
     document.getElementById('mode-note').textContent = notes[mode] || '';
@@ -230,6 +252,6 @@
     })).filter(m => m.moves.length);
   }
 
-  root.GuideModels = {megaRoster, optimizerMegaRoster, unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
+  root.GuideModels = {megaRoster, optimizerMegaRoster, unpack, tierName, budget, capture, collection, allOwnedMons, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
   if (typeof document !== 'undefined') mount();
 })(typeof window !== 'undefined' ? window : globalThis);
