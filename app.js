@@ -1714,7 +1714,14 @@
       } else if (bossLike && window._bossTierHtmlBackup) {
         const curV = optBossTierEl.value;
         optBossTierEl.innerHTML = window._bossTierHtmlBackup;
-        if (curV !== "") optBossTierEl.value = curV;
+        const chromaOpt = optBossTierEl.querySelector('option[value="6"]');
+        if (chromaOpt && activeOptMode === "mraid") {
+          chromaOpt.disabled = true;
+          chromaOpt.hidden = true;
+          if (curV === "6") optBossTierEl.value = "5";
+        }
+        const restored = curV === "6" && activeOptMode === "mraid" ? "5" : curV;
+        if (restored !== "") optBossTierEl.value = restored;
       }
     }
     const EXTRA = window.POKECATCH_EDISON_EXTRA || null;
@@ -1959,15 +1966,28 @@
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
       const bossBaseId = baseSpeciesId(boss.id);
-      const rawEliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
+      const rawEliteTier = Math.max(0, Math.min(6, Number(optBossTierEl?.value || 0) || 0));
       const noEliteMode = boss.hasElite === false && rawEliteTier >= 1;
-      const eliteTier = noEliteMode ? 0 : rawEliteTier;
-      const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
+      const selectedTier = noEliteMode ? 0 : rawEliteTier;
+      const chromaMode = selectedTier >= 6;
+      const eliteTier = Math.min(5, selectedTier);
+      const simTier = chromaMode ? 6 : eliteTier;
+      const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "异色"];
+      const tierLabel = eliteLabels[selectedTier] || eliteLabels[eliteTier];
       const eliteMult = Math.pow(1.15, eliteTier);
-      // Real Boss HP from Edison v0.5.191 engine (0% error, handles custom 4x-weakness Boss HP multipliers like Ho-Oh 46,620 / Articuno 34,128)
-      const bossStats = calcFullStats(boss.base, 100, false, eliteTier, true);
+      const chromaAdj = chromaMode ? (model.ELITE_CHROMA?.[boss.id] || [1, 1]) : [1, 1];
+      // 异色挑战：沿用精英 V 档位，但 Boss 为异色（全属性 +10%）并乘客户端 ELITE_CHROMA [hp, power]。
+      const normalBossStats = calcFullStats(boss.base, 100, false, eliteTier, true);
+      let bossStats = chromaMode ? calcFullStats(boss.base, 100, true, eliteTier, true, 0.1) : normalBossStats;
+      if (chromaMode) {
+        bossStats = bossStats.slice();
+        bossStats[0] = Math.floor(bossStats[0] * chromaAdj[0]);
+        bossStats[1] = Math.floor(bossStats[1] * chromaAdj[1]);
+        bossStats[3] = Math.floor(bossStats[3] * chromaAdj[1]);
+      }
       const edisonBoss = EDISON?.bosses?.[boss.id] || null;
-      const bossEstHp = EDISON?.hpMap?.[boss.id]?.[eliteTier] || Math.round(bossStats[0] * 28.6);
+      const baseEstHp = EDISON?.hpMap?.[boss.id]?.[eliteTier] || Math.round(normalBossStats[0] * 28.6);
+      const bossEstHp = chromaMode ? Math.round(baseEstHp * 1.1 * chromaAdj[0]) : baseEstHp;
       const FIGHT_ROUNDS = Math.min(32, Math.max(11, Math.round(13.5 * (bossEstHp / 20500))));
       const useStatusModel = Boolean(optStatusEl ? optStatusEl.checked : true);
       const bossImmunePoison = boss.types.includes("steel") || boss.types.includes("poison");
@@ -2029,7 +2049,7 @@
         const staticScore = bestMove.effDmg * Math.pow(Math.max(0.1, survTurns), 0.72) * (stA[5] >= bossStats[5] ? 1.08 : 1.0);
 
         // Status move DoT + CC free-turn value + Elite resistance scaling (use real game movepool when available)
-        const exactSc = window.POKECATCH_SIM_ENGINE?.scoreMonForBoss?.(boss.id, eliteTier, {
+        const exactSc = window.POKECATCH_SIM_ENGINE?.scoreMonForBoss?.(boss.id, simTier, {
           id: mon.id, level: mon.level || 100, rank: mon.rank || 0, shiny: Boolean(mon.shiny), shinyBonus: mon.shinyBonus, taste: mon.saveTaste || null
         });
         const monStatus = exactSc ? (exactSc.hasRealDot ? exactSc.dotType : null) : (mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null));
@@ -2146,7 +2166,7 @@
       // v2 Full-Mechanics Turn-by-Turn 6v1 Simulator (100 runs):
       // Includes real move accuracy + pity, Hard CC free turns, Boss-to-player debuffs & immunity, and Elite status resistance!
       function simulateSquad(squadItems, runs, statusUnit = statusPicked) {
-        let seed = (boss.id * 9301 + eliteTier * 49297 + runs * 233 + Math.round(tasteMult * 100)) >>> 0;
+        let seed = (boss.id * 9301 + simTier * 49297 + runs * 233 + Math.round(tasteMult * 100)) >>> 0;
         const rand = () => {
           seed = (seed * 1664525 + 1013904223) >>> 0;
           return seed / 4294967296;
@@ -2384,7 +2404,7 @@
         if (window.POKECATCH_SIM_ENGINE?.hasBoss(boss.id) && squadItems.length) {
           const res = window.POKECATCH_SIM_ENGINE.simulateBossSquad(
             boss.id,
-            eliteTier,
+            simTier,
             squadItems.map((it) => toExactSpec(it.mon)),
             runs,
             exactSimOpts
@@ -2399,10 +2419,10 @@
         }
         const cache = (window._bossOptCache ||= new Map());
         const saveSig = importedSave ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}:${importedSave.dexCount || 0}` : "nosave";
-        const key = `${boss.id}:${eliteTier}:${cacheTag}:${candMons.length}:${maxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}`;
+        const key = `${boss.id}:${simTier}:${cacheTag}:${candMons.length}:${maxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}`;
         if (cache.has(key)) return cache.get(key);
         const specs = candMons.map(toExactSpec);
-        const res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(boss.id, eliteTier, specs, {
+        const res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(boss.id, simTier, specs, {
           maxLeg,
           night: night ? true : undefined,
           useStatus: useStatusModel,
@@ -2544,8 +2564,8 @@
       };
 
       const bvAll = window.POKECATCH_EDISON_EXTRA?.bossVariants?.[boss.id] || null;
-      const curVars = bvAll?.[eliteTier]?.variants || [];
-      const varKey = `${boss.id}:${eliteTier}:${poolMode}`;
+      const curVars = bvAll?.[selectedTier]?.variants || [];
+      const varKey = `${boss.id}:${selectedTier}:${poolMode}`;
       if (!window._bossVariantSel || window._bossVariantSel.key !== varKey) {
         const recIdx = curVars.findIndex((v) => v.tag === "稳刷推荐");
         window._bossVariantSel = { key: varKey, idx: recIdx >= 0 ? recIdx : 0 };
@@ -2573,7 +2593,7 @@
             tag: selectedVar.tag
           }
         : baseEdTeam;
-      const edMinTeam = edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
+      const edMinTeam = chromaMode ? null : edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
       const noEliteTag = noEliteMode ? `<span class="tag tag-gold">无独立精英 · 已展示普通难度</span>` : "";
 
       let tableRowsSource = scored;
@@ -2586,7 +2606,7 @@
             .map((lbl, idx) => {
               const info = bvAll[idx];
               const steadyRef = edisonBoss?.steady?.[idx] || edisonBoss?.min?.[idx];
-              const isAct = idx === eliteTier;
+              const isAct = idx === selectedTier;
               if (!info) {
                 return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">无独立精英</span><span class="tier-step-meta">—</span></button>`;
               }
@@ -2661,7 +2681,7 @@
           const varsHtml = curVars.length || saveCardHtml
             ? `<div class="variant-compare-panel">
                 <div class="variant-compare-title">
-                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · ${poolMode === "all" ? "点击方案卡片切换下方 6 人队" : poolMode === "save" ? "当前按${poolLabel}计算" : "当前为非全图鉴池 · 点击方案卡片将切回全图鉴 6 人队"}）</span>
+                  <span>测试阶数与口味配置方案（${tierLabel} · ${poolMode === "all" ? "点击方案卡片切换下方 6 人队" : poolMode === "save" ? "当前按${poolLabel}计算" : "当前为非全图鉴池 · 点击方案卡片将切回全图鉴 6 人队"}）</span>
                   <span class="tag tag-muted">点击任意宝可梦立绘可看完整图鉴</span>
                 </div>
                 <div class="variant-compare-grid">
@@ -2702,13 +2722,15 @@
         tableRowsSource = [...edScored, ...scored.filter((x) => !edIdSet.has(x.mon.id))];
 
         const wrCls = edSim.winRate >= 85 ? "tag-teal" : edSim.winRate >= 40 ? "tag-gold" : "tag-red";
-        const minNote = edMinTeam && edMinTeam.cost < edTeam.cost
-          ? `旧榜参考成本 ${edMinTeam.cost.toLocaleString("zh-CN")} (${edMinTeam.wr}%)`
-          : `全员 ${esc(edTeam.tier || "裸R0")}`;
+        const minNote = chromaMode
+          ? `${esc(edTeam.tag || "推荐阵容")} · R5 满配（异色 Boss 全属性 +10%）`
+          : edMinTeam && edMinTeam.cost < edTeam.cost
+            ? `旧榜参考成本 ${edMinTeam.cost.toLocaleString("zh-CN")} (${edMinTeam.wr}%)`
+            : `全员 ${esc(edTeam.tier || "裸R0")}`;
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}</div>
+              <div class="opt-kpi-label">挑战目标 · ${tierLabel}</div>
               <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
               <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">血量 <strong>${(edSim.bossHp || bossEstHp).toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""} ${noEliteTag}</div>
             </div>
@@ -2754,7 +2776,7 @@
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（${poolLabel}）</div>
+              <div class="opt-kpi-label">挑战目标 · ${tierLabel}（${poolLabel}）</div>
               <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
               <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">血量 <strong>${(exactMain?.bossHp || bossEstHp).toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel} ${noEliteTag}</div>
             </div>
@@ -3819,6 +3841,7 @@
     const tierBtn = e.target.closest("[data-tier-step]");
     if (tierBtn && optBossTierEl) {
       optBossTierEl.value = tierBtn.dataset.tierStep;
+      if (optBossTierEl.value === "6" && optPoolEl && optPoolEl.value === "live") optPoolEl.value = "all";
       renderOptimizer();
       return;
     }
@@ -3961,7 +3984,10 @@
     renderOptimizer();
   });
   optTargetEl.addEventListener("change", renderOptimizer);
-  if (optBossTierEl) optBossTierEl.addEventListener("change", renderOptimizer);
+  if (optBossTierEl) optBossTierEl.addEventListener("change", () => {
+    if (optBossTierEl.value === "6" && optPoolEl && optPoolEl.value === "live") optPoolEl.value = "all";
+    renderOptimizer();
+  });
   optPoolEl.addEventListener("change", renderOptimizer);
   if (optTasteEl) optTasteEl.addEventListener("change", renderOptimizer);
   optNightEl.addEventListener("change", renderOptimizer);

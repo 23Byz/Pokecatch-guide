@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.252 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、三池榜单重算 · v0.6.252 18 系宝石升阶（含卡洛斯）、全图鉴补全与 18 属性伤害模拟器。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261217d" />
+    <link rel="stylesheet" href="styles.css?v=20261217e" />
   </head>
   <body>
     <header class="site-header">
@@ -92,7 +92,7 @@
                 <span class="tag tag-cobalt">6 大场景</span>
               </div>
               <ul class="ed-bullets">
-                <li><strong>神兽挑战与 Mega 团本</strong>：普通 + 精英 I–V</li>
+                <li><strong>神兽挑战与 Mega 团本</strong>：普通 + 精英 I–V + 异色神兽</li>
                 <li><strong>6 联盟精英 · 6 地下洞窟</strong>：含至尊宝石</li>
                 <li><strong>糖果塔 · 世界/方块首领</strong>：支持存档求解</li>
               </ul>
@@ -243,7 +243,8 @@
                   <option value="2">精英 II (×1.32 · 限1传说 · 宝石奖励)</option>
                   <option value="3">精英 III (×1.52 · 限1传说 · 宝石奖励 · 团本边框)</option>
                   <option value="4">精英 IV (×1.75 · 限1传说 · 宝石奖励)</option>
-                  <option value="5">精英 V (×2.01 · 限1传说 · 终极边框 · 后续异色挑战)</option>
+                  <option value="5">精英 V (×2.01 · 限1传说 · 终极边框 · 解锁异色)</option>
+                  <option value="6">异色神兽（精英 V 后 · 全属性×1.1 · 捕率1% · 无保底）</option>
                 </select>
                 <select id="opt-pool" class="select-input" aria-label="候选池范围">
                   <option value="live">实时配队（含 50 种 Mega）</option>
@@ -772,16 +773,16 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261217d"></script>
-    <script src="dex-data.js?v=20261217d"></script>
-    <script src="secrets-data.js?v=20261217d"></script>
-    <script src="edison-data.js?v=20261217d"></script>
-    <script src="edison-extra-data.js?v=20261217d"></script>
-    <script src="kalos-data.js?v=20261217d"></script>
-    <script src="model-data.js?v=20261217d"></script>
-    <script src="sim-engine.js?v=20261217d"></script>
-    <script src="guide-models.js?v=20261217d"></script>
-    <script src="raid-model.js?v=20261217d"></script>
-    <script src="app.js?v=20261217d"></script>
+    <script src="data.js?v=20261217e"></script>
+    <script src="dex-data.js?v=20261217e"></script>
+    <script src="secrets-data.js?v=20261217e"></script>
+    <script src="edison-data.js?v=20261217e"></script>
+    <script src="edison-extra-data.js?v=20261217e"></script>
+    <script src="kalos-data.js?v=20261217e"></script>
+    <script src="model-data.js?v=20261217e"></script>
+    <script src="sim-engine.js?v=20261217e"></script>
+    <script src="guide-models.js?v=20261217e"></script>
+    <script src="raid-model.js?v=20261217e"></script>
+    <script src="app.js?v=20261217e"></script>
   </body>
 </html>

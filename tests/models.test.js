@@ -8,9 +8,11 @@ global.window = global;
 require("../dex-data.js");
 require("../data.js");
 require("../edison-data.js");
+require("../edison-extra-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 const guideData = global.POKECATCH_GUIDE_DATA;
 const edisonData = global.POKECATCH_EDISON_DATA;
+const extraData = global.POKECATCH_EDISON_EXTRA;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
   assert.equal(model.build,"19ed988358");
@@ -267,4 +269,55 @@ test("weekly Tuesday legendary Mega Raid roster is available to the boss optimiz
     assert.equal(guideData.bossProfiles.find(b => b.id === id)?.gen,6);
     assert.ok(engine.hasBoss(id),`sim-engine should support raid boss ${id}`);
   }
+});
+
+test("shiny legendary (chroma) tier 6 uses ELITE_CHROMA multipliers on top of Elite V", () => {
+  assert.deepEqual(model.ELITE_CHROMA[144],[0.83,1]);
+  assert.deepEqual(model.ELITE_ADJ[144][4],[1,1.4]);
+  assert.equal(model.ELITE_CHROMA[716],undefined); // Kalos legendaries fall back to [1,1]
+  const specs = [250,409,369,72481,141,565].map(id => ({ id, level:100, rank:5, shiny:true, shinyBonus:0.1, tastePct:0.2, tasteStat: id===409||id===141||id===565 ? "atk" : "spa" }));
+  const elite5 = engine.simulateBossSquad(144,5,specs,20);
+  const chroma = engine.simulateBossSquad(144,6,specs,20);
+  assert.ok(elite5.valid && chroma.valid);
+  assert.ok(Math.abs(chroma.bossHp / elite5.bossHp - 1.1 * model.ELITE_CHROMA[144][0]) < 0.01,
+    `tier 6 HP ${chroma.bossHp} vs Elite V ${elite5.bossHp}`);
+  const s5 = engine.scoreMonForBoss(144,5,specs[0]);
+  const s6 = engine.scoreMonForBoss(144,6,specs[0]);
+  assert.ok(s6.survTurns < s5.survTurns && s6.value < s5.value);
+  const opt = engine.optimizeBossSquad(144,6,specs,{ maxLeg:1 });
+  assert.ok(opt.squad.length > 0 && opt.sim.valid);
+});
+
+test("all 67 legendary bosses store legal tier-6 shiny recommended squads", () => {
+  const megaSet = new Set(model.mega);
+  const baseOf = id => megaSet.has(id) ? Math.floor((id - 70000) / 10) : id >= 1000 ? Math.floor(id / 100) : id;
+  const apart = [[64601,644],[64602,643]];
+  const isApart = (a,b) => apart.some(([x,y]) => (a===x && b===y) || (a===y && b===x));
+  let checked = 0;
+  for (const [idStr,bv] of Object.entries(extraData.bossVariants)) {
+    const bossId = Number(idStr);
+    const t6 = bv["6"];
+    assert.ok(t6 && Array.isArray(t6.variants) && t6.variants.length >= 1, `boss ${bossId} missing tier 6 variants`);
+    assert.ok(t6.variants.some(v => v.tag === "稳刷推荐"), `boss ${bossId} missing 稳刷推荐`);
+    assert.ok(t6.minCost > 0 && t6.minTier);
+    for (const v of t6.variants) {
+      assert.equal(v.ids.length,6);
+      assert.equal(v.names.length,6);
+      assert.equal(v.builds.length,6);
+      assert.ok(Number.isFinite(v.wr) && v.wr >= 0 && v.wr <= 100);
+      assert.ok(Number.isFinite(v.turns) && v.turns > 0);
+      assert.ok(v.cost > 0);
+      const bases = v.ids.map(baseOf);
+      assert.equal(new Set(bases).size,6,`boss ${bossId}/${v.tag} duplicate base species`);
+      assert.ok(!bases.includes(baseOf(bossId)),`boss ${bossId}/${v.tag} includes boss species`);
+      assert.ok(v.ids.filter(id => megaSet.has(id)).length <= 1,`boss ${bossId}/${v.tag} has >1 Mega`);
+      assert.ok(v.ids.filter(id => engine.monInfo(id).l).length <= 1,`boss ${bossId}/${v.tag} has >1 legendary`);
+      for (let i=0;i<v.ids.length;i++) for (let j=i+1;j<v.ids.length;j++) {
+        assert.ok(!isApart(v.ids[i],v.ids[j]),`boss ${bossId}/${v.tag} contains TEAM_APART pair`);
+      }
+      for (const mid of v.ids) assert.ok(engine.hasMon(mid),`boss ${bossId}/${v.tag} unknown mon ${mid}`);
+    }
+    checked++;
+  }
+  assert.equal(checked,67);
 });

@@ -95,6 +95,16 @@ from functools import lru_cache
 def numeric_object(body):
     return object_literal(re.sub(r'([:,\[])\.', r'\g<1>0.', body))
 
+# LegendZones 精英档位倍率 Z (ELITE_ADJ: 每 Boss 5 档 [hp, power]) 与异色倍率 De (ELITE_CHROMA: [hp, power]).
+# 异色挑战在精英 V 基础上再乘异色倍率，且 Boss 为异色（全属性 +10%）.
+elite_adj = re.search(r',Z=\{(\d+:.+?)\},De=\{([^{}]+)\},Be=\{', s, re.S)
+if not elite_adj:
+    raise ValueError('Check ELITE_ADJ / ELITE_CHROMA schema')
+data['ELITE_ADJ'] = numeric_object('{' + elite_adj[1] + '}')
+data['ELITE_CHROMA'] = numeric_object('{' + elite_adj[2] + '}')
+if len(data['ELITE_CHROMA']) < 55 or len(data['ELITE_ADJ']) < 55:
+    raise ValueError('Check ELITE_CHROMA entries')
+
 def get_stats(row):
     values = re.search(r'stats:\{hp:(\d+),atk:(\d+),def:(\d+),spa:(\d+),spd:(\d+),spe:(\d+)\}', row)
     return sum(map(int, values.groups()))
