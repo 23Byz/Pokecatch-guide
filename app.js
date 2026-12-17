@@ -1207,6 +1207,7 @@
   const optBossTierEl = document.getElementById("opt-boss-tier");
   const optPoolEl = document.getElementById("opt-pool");
   const optTasteEl = document.getElementById("opt-taste");
+  const optTrainPrefEl = document.getElementById("opt-train-pref");
   const optNightEl = document.getElementById("opt-night");
   const optStatusEl = document.getElementById("opt-status");
   const optSummaryEl = document.getElementById("opt-summary");
@@ -1954,6 +1955,7 @@
     const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "异色"];
     const tierLabel = eliteLabels[selectedTier] || eliteLabels[0];
     const simTier = selectedTier;
+    const trainPref = optTrainPrefEl?.value === "save" ? "save" : "speed";
     const night = optNightEl.checked;
     const useStatus = Boolean(optStatusEl ? optStatusEl.checked : true);
     const maxLeg = simTier >= 1 ? 1 : 6;
@@ -1979,8 +1981,78 @@
     }
 
     const saveSig = `${importedSave.mons.length}:${importedSave.dexCount}:${importedSave.lv100Count}:${importedSave.trainerName}`;
-    const potSig = potCands.map((r) => `${r.spec.id}:${r.spec.shiny ? 1 : 0}:${r.spec.shinyBonus}`).join(",");
+    const potSig = potCands
+      .map((r) => `${r.spec.id}:${r.spec.shiny ? 1 : 0}:${r.spec.shinyBonus}:${r.current.level}:${r.current.rank}`)
+      .join(",");
     const curSig = currentRoster.map((m) => `${m.id}:${m.level}:${m.rank}:${m.shiny ? 1 : 0}`).join(",");
+    const recById = new Map(records.map((r) => [r.id, r]));
+    const scored = potCands
+      .map((rec) => ({
+        rec,
+        sc: SIM.scoreMonForBoss(boss.id, simTier, rec.spec, night ? { night: true } : undefined)
+      }))
+      .filter((x) => x.sc);
+    const scoreById = new Map(scored.map((x) => [x.rec.id, x.sc]));
+    const simOpts = night ? { night: true } : undefined;
+    const runTrainSim = (recs, runs) => SIM.simulateBossSquad(boss.id, simTier, recs.map((r) => r.spec), runs, simOpts);
+    const benchReason = (cand, team) => {
+      if (team.some((r) => baseSpeciesId(r.id) === baseSpeciesId(cand.id))) return "同种/形态冲突";
+      if (team.some((r) => T.candyFamily(r.id) === T.candyFamily(cand.id))) return "糖果家族重复";
+      const apart = [[64601, 644], [64602, 643]];
+      if (team.some((r) => apart.some(([a, b]) => (r.id === a && cand.id === b) || (r.id === b && cand.id === a)))) return "互斥对冲突";
+      if (model.megaStats[cand.id] && team.some((r) => model.megaStats[r.id])) return "限 1 Mega";
+      if (cand.isLegend && team.filter((r) => r.isLegend).length >= maxLeg) return "限 1 传说";
+      return "规则限制";
+    };
+    const computeTeamImpact = (team) => {
+      const map = new Map();
+      const altPool = potCands
+        .filter((r) => !team.some((t) => t.id === r.id))
+        .slice()
+        .sort((a, b) => (scoreById.get(b.id)?.value || 0) - (scoreById.get(a.id)?.value || 0))
+        .slice(0, 8);
+      for (const member of team) {
+        const others = team.filter((r) => r.id !== member.id);
+        const othersLeg = others.filter((r) => r.isLegend).length;
+        let bestAlt = null;
+        for (const cand of altPool) {
+          if (cand.isLegend && othersLeg >= maxLeg) continue;
+          if (!isLegalTeamMember(others.map((r) => r.spec), cand.spec, bossBaseId)) continue;
+          const sim = runTrainSim(others.concat(cand), 50);
+          if (!sim?.valid) continue;
+          if (!bestAlt || sim.winRate > bestAlt.sim.winRate || (sim.winRate === bestAlt.sim.winRate && sim.avgTurns < bestAlt.sim.avgTurns)) {
+            bestAlt = { rec: cand, sim };
+          }
+        }
+        if (!bestAlt && others.length) {
+          const sim = runTrainSim(others, 50);
+          if (sim?.valid) bestAlt = { rec: null, sim };
+        }
+        map.set(member.id, bestAlt || { rec: null, sim: null });
+      }
+      return map;
+    };
+    const computeBenchSwap = (team, benchList) => {
+      const map = new Map();
+      for (const cand of benchList) {
+        let best = null;
+        let anyLegal = false;
+        for (let j = 0; j < team.length; j++) {
+          const others = team.filter((_, k) => k !== j);
+          const othersLeg = others.filter((r) => r.isLegend).length;
+          if (cand.isLegend && othersLeg >= maxLeg) continue;
+          if (!isLegalTeamMember(others.map((r) => r.spec), cand.spec, bossBaseId)) continue;
+          anyLegal = true;
+          const sim = runTrainSim(others.concat(cand), 50);
+          if (!sim?.valid) continue;
+          if (!best || sim.winRate > best.sim.winRate || (sim.winRate === best.sim.winRate && sim.avgTurns < best.sim.avgTurns)) {
+            best = { sim, outId: team[j].id };
+          }
+        }
+        map.set(cand.id, best ? { legal: true, sim: best.sim, outId: best.outId } : { legal: anyLegal, reason: anyLegal ? "模拟不可用" : benchReason(cand, team) });
+      }
+      return map;
+    };
     const cache = (window._trainOptCache ||= new Map());
     const optOpts = {
       maxLeg,
@@ -1989,11 +2061,42 @@
       isLegal: (chosen, cand) => isLegalTeamMember(chosen, cand, bossBaseId)
     };
     const getPlan = (kind, specs, sig) => {
-      const key = `train:${kind}:${boss.id}:${simTier}:${night ? 1 : 0}:${useStatus ? 1 : 0}:${maxLeg}:${saveSig}:${sig}`;
+      const key = `train:${kind}:${boss.id}:${simTier}:${night ? 1 : 0}:${useStatus ? 1 : 0}:${maxLeg}:${trainPref}:${saveSig}:${sig}`;
       if (cache.has(key)) return cache.get(key);
       let res = null;
       if (specs.length && SIM.hasBoss?.(boss.id) && typeof SIM.optimizeBossSquad === "function") {
         res = SIM.optimizeBossSquad(boss.id, simTier, specs, optOpts);
+      }
+      if (res?.squad?.length && kind === "pot") {
+        const rawTeam = res.squad.map((sp) => recById.get(sp.id)).filter(Boolean);
+        const refined = T.refineTeamForProgress({
+          engine: SIM,
+          bossId: boss.id,
+          tier: simTier,
+          simOpts,
+          isLegal: (chosen, cand) => isLegalTeamMember(chosen, cand, bossBaseId),
+          team: rawTeam,
+          sim: res.sim,
+          candidates: potCands,
+          maxLeg,
+          preferProgress: trainPref === "save",
+          scoreOf: (r) => scoreById.get(r.id)?.value || 0
+        });
+        const finalTeam = refined.team;
+        const finalSim = refined.sim;
+        const benchForSwap = potCands
+          .filter((r) => !finalTeam.some((t) => t.id === r.id))
+          .slice()
+          .sort((a, b) => (scoreById.get(b.id)?.value || 0) - (scoreById.get(a.id)?.value || 0))
+          .slice(0, 8);
+        res = {
+          ...res,
+          squad: finalTeam.map((r) => r.spec),
+          sim: finalSim,
+          swapped: refined.swapped || [],
+          impact: computeTeamImpact(finalTeam),
+          benchSwap: computeBenchSwap(finalTeam, benchForSwap)
+        };
       }
       if (cache.size > 24) cache.clear();
       cache.set(key, res);
@@ -2021,19 +2124,13 @@
       return;
     }
 
-    const recById = new Map(records.map((r) => [r.id, r]));
     const teamRecs = potRes.squad.map((sp) => recById.get(sp.id)).filter(Boolean);
     const teamIdSet = new Set(teamRecs.map((r) => r.id));
-    const scored = potCands
-      .map((rec) => ({
-        rec,
-        sc: SIM.scoreMonForBoss(boss.id, simTier, rec.spec, night ? { night: true } : undefined)
-      }))
-      .filter((x) => x.sc);
-    const scoreById = new Map(scored.map((x) => [x.rec.id, x.sc]));
     const gemSummary = T.summarizeGemNeeds(teamRecs, importedSave.underGems);
     const potSim = potRes.sim;
     const curSim = curRes?.sim || null;
+    const impact = potRes.impact || new Map();
+    const benchSwap = potRes.benchSwap || new Map();
     const isDone = (rec) => rec.current.level >= 100 && rec.current.rank >= 5;
     const fullyReady = teamRecs.filter(isDone).length;
 
@@ -2120,10 +2217,19 @@
       })
       .join("");
 
-    // 培养路线：未达标的按核心输出评分优先，已达标放最后。
+    // 培养路线：按“换下后的队内实测影响”排序（越不可替代越靠前），已达标放最后。
+    const altDropOf = (rec) => {
+      const alt = impact.get(rec.id);
+      if (!alt?.sim) return -1;
+      const drop = potSim.winRate - alt.sim.winRate;
+      const turnDiff = alt.sim.avgTurns - potSim.avgTurns;
+      return drop * 100 + turnDiff;
+    };
     const routeRecs = teamRecs.slice().sort((a, b) => {
       const da = isDone(a), db = isDone(b);
       if (da !== db) return da ? 1 : -1;
+      const ia = altDropOf(a), ib = altDropOf(b);
+      if (Math.abs(ib - ia) > 0.01) return ib - ia;
       return (scoreById.get(b.id)?.value || 0) - (scoreById.get(a.id)?.value || 0);
     });
     const stepsHtml = routeRecs
@@ -2135,10 +2241,21 @@
         const sc = scoreById.get(rec.id);
         const stepTag = done ? `<span class="tag tag-teal">已达标</span>` : `<span class="tag tag-gold">待培养</span>`;
         const shinyBit = cur.shiny ? ` · 异色 +${Math.round(cur.shinyBonus * 100)}%` : "";
+        const alt = impact.get(rec.id);
+        let impactLine = "";
+        if (alt?.sim) {
+          const altWr = alt.sim.winRate;
+          const altTurns = alt.sim.avgTurns;
+          const drop = potSim.winRate - altWr;
+          const turnDiff = altTurns - potSim.avgTurns;
+          const who = alt.rec ? `换成最佳替补 ${esc(alt.rec.name)}` : "少上一人";
+          impactLine = `<div class="train-step-line">队内实测：${who}后 <strong>${altWr}%</strong>${drop > 0 ? `（-${drop}%）` : drop < 0 ? `（+${-drop}%）` : ""} · 均 ${altTurns} 回合${Math.abs(turnDiff) >= 0.1 ? `（${turnDiff > 0 ? "+" : ""}${turnDiff.toFixed(1)} 回）` : ""}</div>`;
+        }
         return `<li class="train-step">
           <div class="train-step-head"><strong>${idx + 1}. ${esc(rec.name)}</strong> ${stepTag} <span class="tag tag-muted">${esc(roleText(rec, sc))}</span></div>
           <div class="train-step-line">现有 <strong>Lv.${cur.level} · R${cur.rank}</strong>${shinyBit}${cur.count > 1 ? ` · 持有 ${cur.count} 只` : ""} → 目标 <strong>Lv.100 · R5 · ${trainTasteLabel(rec.spec.tasteStat)} +20%</strong></div>
           <div class="train-step-line">${done ? "等级与阶数已满，只需确认口味方块 +20% 即可上阵。" : `等级${lvGap ? `还差 <strong>${lvGap}</strong> 级` : "已满级"}；${gemGapText(rec, gem)}`}</div>
+          ${impactLine}
         </li>`;
       })
       .join("");
@@ -2172,17 +2289,16 @@
       <ol class="train-steps">${stepsHtml}</ol>
       ${tierRows}
       <div class="train-foot">等级通过战斗 / 糖果提升，本表只估算升阶宝石与金币；库存按宝石类型与阶级逐只扣减，未计石板与至尊宝石。</div>
+      <div class="train-foot">培养路线按“换下后的实测影响”排序：把该成员换成最佳替补后，胜率掉得越多越靠前；培养负担 = 升阶宝石折算金币 + 等级差 × 100（仅用于排序，不是官方成本）。</div>
+      <div class="train-foot">${trainPref === "save" ? "当前取向：<strong>同胜率下优先省资源</strong>（培养负担 = 升阶宝石折算金币 + 等级差 × 100，越小越优先；允许多打几回合 / 多倒几只，只要胜率不降）。" : "当前取向：<strong>同胜率下优先更快更稳</strong>（回合更少、倒人更少）；如果想让“已练度更高 / 升满更快”的宝可梦顶替，可切到“同胜率：优先更省资源”。"}</div>
+      <div class="train-foot">右侧表格的“单人评分”只是单只静态参考，不等于组队优先级；最终 6 人以上场模拟为准。备选评分更高却未入选，常见原因：限 1 传说 / 限 1 Mega / 同种或糖果家族 / 互斥对，或同胜率下培养负担更高（升满更慢）——看“组队实测”列的换入后胜率即可对照。</div>
       ${theoryHtml}
     </div>`;
 
-    optTableHeadEl.innerHTML = `<th>排名</th><th>你的宝可梦（现状）</th><th>目标口味</th><th>最佳招式</th><th>克制</th><th>升阶缺口</th><th>目标评分</th>`;
+    optTableHeadEl.innerHTML = `<th>单人排名</th><th>你的宝可梦（现状）</th><th>目标口味</th><th>最佳招式</th><th>克制</th><th>升阶缺口</th><th>单人评分</th><th>组队实测</th>`;
     const tableList = scored
       .slice()
-      .sort((a, b) => {
-        const pa = teamIdSet.has(a.rec.id) ? 0 : 1;
-        const pb = teamIdSet.has(b.rec.id) ? 0 : 1;
-        return pa - pb || b.sc.value - a.sc.value;
-      })
+      .sort((a, b) => b.sc.value - a.sc.value)
       .slice(0, 14);
     optTableBodyEl.innerHTML = tableList
       .map(({ rec, sc }, idx) => {
@@ -2190,14 +2306,38 @@
         const picked = teamIdSet.has(rec.id);
         const need = T.gemsNeededFrom(cur.rank);
         const gap = need > 0 ? `${need} 颗${tierName(rec.gemTier)}宝石` : "阶数已满";
+        let concl = "";
+        if (picked) {
+          const alt = impact.get(rec.id);
+          if (alt?.sim) {
+            const drop = potSim.winRate - alt.sim.winRate;
+            const turnDiff = alt.sim.avgTurns - potSim.avgTurns;
+            const who = alt.rec ? "换最佳替补" : "少上一人";
+            concl = `<span class="tag tag-gold">入选</span><div style="font-size:0.7rem;color:var(--ink-soft);margin-top:2px;">${who}后 ${alt.sim.winRate}%${drop > 0 ? ` (-${drop}%)` : ""} · 均 ${alt.sim.avgTurns} 回${drop <= 0 && Math.abs(turnDiff) >= 0.1 ? ` (${turnDiff > 0 ? "+" : ""}${turnDiff.toFixed(1)}回)` : ""}</div>`;
+          } else {
+            concl = `<span class="tag tag-gold">入选</span>`;
+          }
+        } else {
+          const sw = benchSwap.get(rec.id);
+          if (!sw) concl = `<span class="tag tag-muted">未模拟</span>`;
+          else if (!sw.legal) concl = `<span class="tag tag-muted">${esc(sw.reason || "规则限制")}</span>`;
+          else {
+            const diff = sw.sim.winRate - potSim.winRate;
+            const cls = diff >= 0 ? "tag-teal" : diff <= -15 ? "tag-red" : "tag-gold";
+            const turnDiff = sw.sim.avgTurns - potSim.avgTurns;
+            const turnTxt = Math.abs(turnDiff) >= 0.1 ? ` · ${turnDiff > 0 ? "+" : ""}${turnDiff.toFixed(1)} 回` : "";
+            concl = `<span class="tag ${cls}">换入后 ${sw.sim.winRate}%${diff ? ` (${diff > 0 ? "+" : ""}${diff}%)` : ""}</span><div style="font-size:0.7rem;color:var(--ink-soft);margin-top:2px;">顶替 ${esc(recById.get(sw.outId)?.name || "")} · 均 ${sw.sim.avgTurns} 回${turnTxt}</div>`;
+          }
+        }
         return `<tr class="${picked ? "is-picked-row" : ""}">
           <td class="boss-id">#${idx + 1}</td>
-          <td class="boss-name">${esc(rec.name)}${cur.shiny ? " ★" : ""} <span class="tag tag-muted">Lv.${cur.level}${cur.rank ? ` R${cur.rank}` : ""}${cur.count > 1 ? ` ×${cur.count}` : ""}</span> ${picked ? `<span class="tag tag-gold">入选</span>` : ""}</td>
+          <td class="boss-name">${esc(rec.name)}${cur.shiny ? " ★" : ""} <span class="tag tag-muted">Lv.${cur.level}${cur.rank ? ` R${cur.rank}` : ""}${cur.count > 1 ? ` ×${cur.count}` : ""}</span></td>
           <td><span class="tag tag-cobalt">${trainTasteLabel(rec.spec.tasteStat)} +20%</span></td>
           <td>${esc(moveNameOf(sc.moveKey))}</td>
           <td><span class="tag ${sc.eff >= 2 ? "tag-teal" : "tag-muted"}">×${sc.eff}</span></td>
           <td>${gap}</td>
           <td><span class="tag ${picked ? "tag-gold" : "tag-cobalt"}">${Math.round(sc.value)}</span></td>
+          <td>${concl}</td>
         </tr>`;
       })
       .join("");
@@ -2212,6 +2352,7 @@
     optStatusEl.disabled = activeOptMode !== "boss" && activeOptMode !== "mraid" && !isTrain;
     if (optPoolEl) optPoolEl.disabled = isTrain;
     optTasteEl.disabled = isTrain || shield || (optPoolEl.value === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
+    if (optTrainPrefEl) optTrainPrefEl.hidden = !isTrain;
     window.GuideModels.modeNote(activeOptMode, importedSave);
     const poolMode = isTrain ? "save" : optPoolEl.value;
     const live = poolMode === "live";
@@ -4299,6 +4440,7 @@
   });
   optPoolEl.addEventListener("change", renderOptimizer);
   if (optTasteEl) optTasteEl.addEventListener("change", renderOptimizer);
+  if (optTrainPrefEl) optTrainPrefEl.addEventListener("change", renderOptimizer);
   optNightEl.addEventListener("change", renderOptimizer);
   if (optStatusEl) optStatusEl.addEventListener("change", renderOptimizer);
   populateOptTargets();

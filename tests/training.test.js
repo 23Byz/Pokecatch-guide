@@ -72,6 +72,42 @@ test("gem needs consume shared inventory once and price missing gems by tier", (
   assert.deepEqual(sum.total, { need: 21, covered: 11, missing: 10, price: 10 * 340 });
 });
 
+test("training burden ranks closer-to-max mons lower and refine only swaps on equal/higher win rate", () => {
+  const mk = (id, level, rank, isLegend = false) => ({
+    id, isLegend, gemTier: 2, types: ["fire"],
+    spec: { id, level: 100, rank: 5, shiny: false, shinyBonus: 0, tastePct: 0.2, tasteStat: "atk" },
+    current: { level, rank, shiny: false, shinyBonus: 0, count: 1 }
+  });
+  const low = mk(1, 60, 1);
+  const ready = mk(2, 100, 5);
+  const rest = [3, 4, 5, 6].map((id) => mk(id, 100, 5));
+  assert.ok(T.trainingBurden(low) > T.trainingBurden(ready));
+  assert.equal(T.trainingBurden(ready), 0);
+  const candidates = [low, ready, ...rest];
+  let mode = "equal";
+  const engine = {
+    simulateBossSquad(bossId, tier, specs) {
+      const hasReady = specs.some((s) => s.id === 2);
+      if (mode === "equal") return { winRate: 100, avgTurns: hasReady ? 8.5 : 8, avgKOs: 0.5, valid: true };
+      return { winRate: hasReady ? 90 : 100, avgTurns: 8, avgKOs: 0.5, valid: true };
+    }
+  };
+  const r1 = T.refineTeamForProgress({
+    engine, bossId: 1, tier: 5, isLegal: () => true, maxLeg: 1,
+    team: [low, ...rest], sim: { winRate: 100, avgTurns: 8, avgKOs: 0.5, valid: true }, candidates
+  });
+  assert.deepEqual(r1.team.map((r) => r.id), [2, 3, 4, 5, 6]);
+  assert.equal(r1.sim.winRate, 100);
+  assert.equal(r1.swapped.length, 1);
+  mode = "lower";
+  const r2 = T.refineTeamForProgress({
+    engine, bossId: 1, tier: 5, isLegal: () => true, maxLeg: 1,
+    team: [low, ...rest], sim: { winRate: 100, avgTurns: 8, avgKOs: 0.5, valid: true }, candidates
+  });
+  assert.deepEqual(r2.team.map((r) => r.id), [1, 3, 4, 5, 6]);
+  assert.equal(r2.swapped.length, 0);
+});
+
 test("targeted training squad uses maxed owned mons only and obeys team legality", () => {
   const ids = [718, 248, 445, 376, 306, 462, 589, 212, 94, 68, 534, 141, 565, 635, 149, 448, 130, 6, 9, 143];
   const owned = ids.map((id, i) => ({

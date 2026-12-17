@@ -179,6 +179,90 @@
     };
   }
 
+  // 培养负担：升阶宝石折算金币 + 等级差 ×100（仅用于“同胜率下更省资源”的排序，不是官方成本）。
+  function trainingBurden(rec) {
+    const tier = rec.gemTier ?? 1;
+    const priceTable = MODEL.UNDERGROUND?.GEM_PRICE || [100, 170, 340, 1000, 5000];
+    const unit = priceTable[tier] ?? 340;
+    const gems = gemsNeededFrom(rec.current?.rank ?? 0);
+    const lvGap = Math.max(0, 100 - clampLevel(rec.current?.level ?? 1));
+    return gems * unit + lvGap * 100;
+  }
+
+  // 在 optimizer 给出的最高胜率队伍基础上，做“同胜率省资源”替换：
+  // 只有当新队伍的 100 局模拟胜率 >= 当前队伍，且培养负担严格更小时才换人。
+  function refineTeamForProgress(args) {
+    const { engine, bossId, tier, simOpts, isLegal, maxLeg = 1 } = args || {};
+    const initialTeam = (args?.team || []).slice();
+    const initialSim = args?.sim || null;
+    if (!engine || !initialTeam.length || !initialSim) {
+      return { team: initialTeam, sim: initialSim, swapped: [] };
+    }
+    const burden = args.burdenOf || trainingBurden;
+    const scoreOf = args.scoreOf || (() => 0);
+    const candidates = args.candidates || [];
+    const totalBurden = (list) => list.reduce((sum, r) => sum + burden(r), 0);
+    const simulate = (list, n) => engine.simulateBossSquad(bossId, tier, list.map((r) => r.spec), n, simOpts);
+    const preferProgress = Boolean(args.preferProgress);
+    let bestTeam = initialTeam.slice();
+    let bestSim = initialSim;
+    let bestBurden = totalBurden(bestTeam);
+    const swapped = [];
+    const benchMap = new Map();
+    const benchAll = candidates.filter((r) => !bestTeam.some((t) => t.id === r.id));
+    benchAll.slice().sort((a, b) => burden(a) - burden(b) || scoreOf(b) - scoreOf(a)).slice(0, 16).forEach((r) => benchMap.set(r.id, r));
+    benchAll.slice().sort((a, b) => scoreOf(b) - scoreOf(a) || burden(a) - burden(b)).slice(0, 10).forEach((r) => benchMap.set(r.id, r));
+    const bench = [...benchMap.values()];
+
+    for (let pass = 0; pass < 2; pass++) {
+      let changed = false;
+      for (let slot = 0; slot < bestTeam.length; slot++) {
+        const cur = bestTeam[slot];
+        const curBurden = burden(cur);
+        const others = bestTeam.filter((_, j) => j !== slot);
+        const othersLeg = others.filter((r) => r.isLegend).length;
+        const othersBurden = bestBurden - curBurden;
+        let confirmTries = 0;
+        for (const cand of bench) {
+          if (bestTeam.some((r) => r.id === cand.id)) continue;
+          if (cand.isLegend && othersLeg >= maxLeg) continue;
+          if (!isLegal(others, cand)) continue;
+          const newBurden = othersBurden + burden(cand);
+          if (newBurden >= bestBurden) continue;
+          const nextTeam = others.concat([cand]);
+          const probe = simulate(nextTeam, 40);
+          if (!probe || !probe.valid || probe.winRate < bestSim.winRate) continue;
+          if (confirmTries >= 4) break;
+          confirmTries++;
+          const confirm = simulate(nextTeam, 100);
+          if (!confirm || !confirm.valid || confirm.winRate < bestSim.winRate) continue;
+          const winBetter = confirm.winRate > bestSim.winRate;
+          if (!winBetter) {
+            // 同胜率：只要培养负担更小就可换入。默认仍挡掉明显更慢/更脆的方案；
+            // 仅当用户选择“优先省资源”时才接受明显多回合/多倒人的换法。
+            // 回合/倒人阈值留出模拟噪声（100 局约 ±0.5 回合），避免“进度更省”被抖动卡死。
+            if (!preferProgress) {
+              if (confirm.avgTurns > bestSim.avgTurns + 1) continue;
+              if (confirm.avgKOs > bestSim.avgKOs + 0.3) continue;
+            }
+          }
+          // 胜率持平或更高，且培养负担更小：接受（保留原槽位顺序）
+          swapped.push({ fromId: cur.id, toId: cand.id });
+          bestTeam = bestTeam.slice();
+          bestTeam[slot] = cand;
+          bestSim = confirm;
+          bestBurden = newBurden;
+          changed = true;
+          if (!bench.some((r) => r.id === cur.id)) bench.push(cur);
+          break;
+        }
+      }
+      if (!changed) break;
+    }
+    const finalSim = bestTeam.length ? simulate(bestTeam, 100) : bestSim;
+    return { team: bestTeam, sim: finalSim && finalSim.valid ? finalSim : bestSim, swapped };
+  }
+
   root.POKECATCH_TRAINING = {
     TIER_NAMES,
     baseOf,
@@ -186,6 +270,8 @@
     makeIsLegal,
     potentialCandidates,
     gemsNeededFrom,
-    summarizeGemNeeds
+    summarizeGemNeeds,
+    trainingBurden,
+    refineTeamForProgress
   };
 })(typeof window !== "undefined" ? window : globalThis);
