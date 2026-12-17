@@ -186,6 +186,19 @@ test("three gem pools include Kalos, Mega forms and follow team rules", () => {
   const waterAlts = row("rare","water").alt.split(" / ");
   assert.ok(!waterAlts.includes("暴鲤龙"),"Mega main must not list its own base form in alts");
   assert.ok(!(waterAlts.includes("巨沼怪") && waterAlts.includes("超级巨沼怪")),"base and its own Mega must not both appear in alts");
+  // Base main with its own Mega in the same pool records it for the "可 Mega" tag instead of an alt slot.
+  for (const type of ["rock","dark"]) {
+    const tyranitar = row("rare",type);
+    assert.equal(tyranitar.name,"班基拉斯");
+    assert.deepEqual(tyranitar.ownMega,{ id:72481, name:"超级班基拉斯", score:92.5 });
+    assert.ok(tyranitar.ownMega.score < tyranitar.avg);
+    assert.ok(!tyranitar.alt.includes("超级班基拉斯"));
+  }
+  for (const pool of ["legendary","rare","common"]) {
+    for (const r of guideData.generalRankUp[pool]) {
+      if (r.mega || !r.id) assert.equal(r.ownMega || null,null);
+    }
+  }
   assert.equal(row("legendary","fairy").name,"哲尔尼亚斯");
   assert.equal(row("legendary","dark").name,"伊裴尔塔尔");
   assert.match(row("legendary","ground").alt,/基格尔德/);

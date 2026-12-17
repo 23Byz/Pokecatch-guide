@@ -4184,12 +4184,19 @@
               .filter((x) => x && !x.startsWith("（") && !x.startsWith("("));
             const altNote = (item.alt || "").split("/").map((x) => x.trim()).find((x) => x.startsWith("（") || x.startsWith("("));
             const daysBadge = model.tiers[item.id] == null ? "" : `<span class="p2d-days">当前 · ${window.GuideModels.tierName[model.tiers[item.id]]}</span>`;
+            const ownMega = item.ownMega && !item.mega ? item.ownMega : null;
+            const ownMegaTitle = ownMega
+              ? `可 Mega 进化为 ${ownMega.name}；占队伍唯一 Mega 位、需 Mega 石且不可交换，综合修正后 ${ownMega.score} 分${ownMega.score < item.avg ? `，仍低于本体 ${item.avg.toFixed(1)} 分` : `（本体 ${item.avg.toFixed(1)} 分）`}；同种形态不重复列入次选`
+              : "";
+            const ownMegaTag = ownMega
+              ? `<span class="tag tag-gold" title="${esc(ownMegaTitle)}">可 Mega：${esc(ownMega.name)} ${ownMega.score}</span>`
+              : "";
             const mainHtml = isPlaceholder
               ? `<div class="gr-main is-empty">${esc(item.name)}</div>`
               : `<div class="gr-main">
                   <button type="button" class="gr-main-sprite" data-qdex-id="${item.id}" title="查看 ${esc(item.name)} 深度解析"><img src="${getPokeSpriteUrl(item.id)}" alt="${esc(item.name)}" loading="lazy" onerror="this.style.opacity='0.2'" /></button>
                   <div class="gr-main-info">
-                    <div class="gr-main-name"><span class="gr-first">首选</span><button type="button" class="pk-name-link" data-qdex-id="${item.id}">${esc(item.name)}</button>${ownTag}</div>
+                    <div class="gr-main-name"><span class="gr-first">首选</span><button type="button" class="pk-name-link" data-qdex-id="${item.id}">${esc(item.name)}</button>${ownMegaTag}${ownTag}</div>
                     <div class="gr-main-types">${types.map((t) => typePillHtml(t)).join("")}${pm?.c === "legendary" ? `<span class="p2d-rar">传说</span>` : ""}${item.mega ? `<span class="tag tag-gold">Mega 形态</span><span class="tag tag-muted" title="每队最多 1 只 Mega；Mega 不可交换">占唯一 Mega 位 · 不可交换</span>` : ""}${!item.mega && pm?.b ? `<span class="gr-bst">种族 ${pm.b}</span>` : ""}</div>
                     <div class="gr-main-meta"><span>宝石：${esc(item.gems)}</span>${daysBadge}</div>
                     ${mainFlav ? `<div class="gr-main-meta"><span class="gr-flav">主味 ${esc(mainFlav)}</span>${subFlav ? `<span class="gr-flav-sub">备选 ${esc(subFlav)}</span>` : ""}</div>` : ""}

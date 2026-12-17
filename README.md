@@ -18,7 +18,8 @@ Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.2
 
 - 三池榜次选/备选纳入 Mega：此前只有首选可能为 Mega，现在次选/备选按同一综合分排序，会展示其他精灵的 Mega / 原始回归形态并带“Mega 形态”标签，便于直接看到同属性可选的 Mega 方案。
 - 去重规则：首选为某只宝可梦或其 Mega 时，次选/备选不会再列同种本体；同一行内同种的本体与 Mega 只保留分数更高者，避免重复占位。
-- 已重新生成 `data.js`（`generalRankUp`、`priority2D`）与 `edison-data.js`（`rankPools`），并同步更新测试、页面说明与脚本注释。
+- 自身 Mega 标签：若首选为可 Mega 的本体（如稀有池岩石 / 恶系班基拉斯），会在名称旁标注“可 Mega：超级班基拉斯 92.5”，悬停可看修正后分数与本体对比（低于本体故不列入次选）。
+- 已重新生成 `data.js`（`generalRankUp` 含 `ownMega` 字段、`priority2D`）与 `edison-data.js`（`rankPools`），并同步更新测试、页面说明与脚本注释。
 
 ## 使用
 

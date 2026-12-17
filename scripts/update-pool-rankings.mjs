@@ -34,7 +34,9 @@
 //      base form and itself, and a base main excludes its own Mega), and each base species appears
 //      at most once in a row's alts (base vs its own Mega are not listed together). Alternate picks
 //      never include a TEAM_APART partner ([643 <-> 64602], [644 <-> 64601]: Reshiram/White
-//      Kyurem, Zekrom/Black Kyurem).
+//      Kyurem, Zekrom/Black Kyurem). When the main pick is a base species that has a Mega form in
+//      the same shop pool, the row records ownMega {id, name, score} so the page can show a
+//      "可 Mega" tag beside the main pick (the same-base dedupe keeps that Mega out of alt).
 //   4. R5 day estimates use 15 gems x GEM_PRICE[tier] / 450 shards per day (the 15h/day pace
 //      used by the v0.6.1 reference table for 传说 gems: 15 * 1000 / 450 = 33.3 days).
 //      priority2D Top-5 lists are derived from the same scores (see buildPriority2D below).
@@ -192,7 +194,7 @@ for (const pool of POOLS) {
     const ranked = candidatesFor(pool, typeId);
     if (!ranked.length) {
       generalRankUp[pool].push({
-        typeId, id: 0, name: `—（该池无原生${typeZh}系）`, alt: '', gems: typeZh, mega: false,
+        typeId, id: 0, name: `—（该池无原生${typeZh}系）`, alt: '', gems: typeZh, mega: false, ownMega: null,
         ug: null, boss: null, tower: null, avg: null, days15: null,
         reason: `当前池无原生${typeZh}系终阶宝可梦，建议将${typeZh}宝石留给其他池主力。`,
       });
@@ -204,6 +206,19 @@ for (const pool of POOLS) {
     const types = engine.monInfo(main).t;
     const days = daysFor(main);
     const mainMega = isMega(main);
+    // If the main pick is a base species with its own Mega form in the same shop pool,
+    // record that form so the page can show a "可 Mega 进化" tag beside the main pick
+    // (its alt slot is pre-empted by the same-base dedupe rule above).
+    let ownMega = null;
+    if (!mainMega) {
+      const forms = model.mega.map(Number)
+        .filter((m) => baseOf(m) === baseOf(main) && poolOf(m) === pool)
+        .map((m) => ({ id: m, s: scoreOf(m) }))
+        .sort((a, b) => b.s.composite - a.s.composite || a.id - b.id);
+      if (forms.length) {
+        ownMega = { id: forms[0].id, name: nameOf(forms[0].id), score: round1(forms[0].s.composite) };
+      }
+    }
     const alts = [];
     const usedBase = new Set([baseOf(main)]);
     for (const id of rest) {
@@ -219,6 +234,7 @@ for (const pool of POOLS) {
       alt: alts.map(nameOf).join(' / '),
       gems: types.map((t) => TYPE_ZH[t]).join(' / '),
       mega: mainMega,
+      ownMega,
       ug: round1(s.underground), boss: round1(s.elite), tower: round1(s.candy),
       avg: round1(s.composite), days15: days,
       reason: reasonFor(main, s),
