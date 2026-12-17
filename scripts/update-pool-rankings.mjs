@@ -1,4 +1,5 @@
-// Rebuild the 18-type / three-pool gem recommendations from the current client model.
+// Rebuild the 18-type gem-pool recommendations and the 2D priority Top-5 lists
+// from the current client model.
 //
 // Usage: node scripts/update-pool-rankings.mjs
 //
@@ -8,24 +9,32 @@
 //   edison-extra-data.js - Chinese names for species and forms
 // Outputs:
 //   data.js              - POKECATCH_GUIDE_DATA.generalRankUp (legendary / rare / common + byType)
+//                          and POKECATCH_GUIDE_DATA.priority2D (shiny / taste / rank Top 5)
 //   edison-data.js       - POKECATCH_EDISON_DATA.rankPools (top 20 per gem pool)
 //
-// Method (documented in the page and README):
-//   1. Pool membership comes from model.tiers, i.e. the client's gem rarity tier:
+// Method (also summarised in the page banner and README):
+//   1. Pool membership follows the client's gem rarity tier in model.tiers:
 //      tier 3 = 传说池 (1000 shards), tier 2 = 稀有池 (340), tier 1 = 罕见 (170), tier 0 = 普通 (100).
-//   2. Each candidate (base species 1..721 plus 20 battle-relevant alternate forms) is scored
-//      in three local simulations at Lv.100 / R5:
+//      Base species use their own tier; alternate forms share their base species' tier;
+//      50 Mega / Primal forms use their own model.tiers[megaId] (8 至尊 Mega are tier 4 and stay
+//      outside the three shop pools; 26 enter 稀有池, 16 enter 罕见池).
+//   2. Each candidate (721 base + 20 battle alternate forms + 50 Mega/Primal = 791) is simulated
+//      at Lv.100 / R5:
 //      - underground: average shard-equivalent over the six Underground themes, in a reference
-//        three-mon squad [species, #445 Garchomp, #282 Gardevoir], starting from floor 150;
+//        three-mon squad [candidate, #445 Garchomp, #282 Gardevoir], starting from floor 150;
 //      - elite: mean scoreMonForBoss(value) over all 45 challenge bosses at Elite tier II;
 //      - candy: mean scoreMonForBoss(burstValue) over the same bosses.
-//      Raw values are converted to 0-100 percentile ranks across all candidates; alternate forms
-//      share their base species' tier (model.tiers[Math.floor(id / 100)]).
-//      Composite score = 0.40 * underground + 0.35 * elite + 0.25 * candy.
-//   3. For each of the 18 types and each pool, fully evolved candidates are ranked by composite
-//      score; the best is the 首选 and the next four are 次选/备选.
+//      Raw values become 0-100 percentile ranks across all 791 candidates.
+//      Base composite = 0.40 * underground + 0.35 * elite + 0.25 * candy.
+//   3. Team-rule adjustment: a Mega form competes for the single Mega slot in a team, needs its
+//      Mega Stone and cannot be traded, so its ranking composite is reduced by 4 points
+//      (displayed avg = composite - 4; ug/boss/tower keep their simulated percentiles).
+//      When the main pick is a Mega, 次选/备选 only lists non-Mega forms. Alternate picks never
+//      include the main pick's own base species (for Mega mains) or a TEAM_APART partner
+//      ([643 <-> 64602], [644 <-> 64601]: Reshiram/White Kyurem, Zekrom/Black Kyurem).
 //   4. R5 day estimates use 15 gems x GEM_PRICE[tier] / 450 shards per day (the 15h/day pace
 //      used by the v0.6.1 reference table for 传说 gems: 15 * 1000 / 450 = 33.3 days).
+//      priority2D Top-5 lists are derived from the same scores (see buildPriority2D below).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,7 +46,7 @@ const require = createRequire(import.meta.url);
 const model = require(path.join(root, 'model-data.js'));
 const engine = require(path.join(root, 'sim-engine.js'));
 
-// Chinese names (includes every base species and form).
+// Chinese names (includes every base species, form and Mega).
 const sandbox = {};
 new Function('window', fs.readFileSync(path.join(root, 'edison-extra-data.js'), 'utf8'))(sandbox);
 const pokeMeta = sandbox.POKECATCH_EDISON_EXTRA?.pokeMeta || {};
@@ -60,11 +69,13 @@ const UG_FROM_FLOOR = 150;
 const UG_RUNS = 4;
 const SHARDS_PER_DAY = 450; // 15h/day reference pace used by the existing 传说 33.3-day estimate
 const R5_GEMS = 15; // ranks 1..5 cost 1+2+3+4+5 gems
+const MEGA_PENALTY = 4; // single Mega slot + Mega Stone requirement + Mega cannot be traded
+const TEAM_APART = [[643, 64602], [644, 64601]]; // Reshiram/White Kyurem, Zekrom/Black Kyurem
+
+const MEGA_SET = new Set(model.mega.map(Number));
+const isMega = (id) => MEGA_SET.has(Number(id));
 
 // ---- 1. Simulate every candidate -------------------------------------------
-// Base species 1..721 plus battle-relevant alternate forms that share their base
-// species' gem tier (Primal/Origin/Land/Black/White Kyurem, Therian genies, Rotom
-// appliances, Sky Shaymin, Genesect drives, Hoopa Unbound, Attack Deoxys, Zen Darmanitan).
 const FORM_IDS = [
   38601, 47901, 47902, 47903, 47904, 47905, 48701, 49201, 55501,
   64101, 64201, 64501, 64601, 64602, 64801, 64901, 64902, 64903, 64904, 72001,
@@ -72,7 +83,11 @@ const FORM_IDS = [
 const CANDIDATE_IDS = [];
 for (let id = 1; id <= 721; id++) if (engine.hasMon(id)) CANDIDATE_IDS.push(id);
 for (const id of FORM_IDS) if (engine.hasMon(id)) CANDIDATE_IDS.push(id);
-const baseOf = (id) => (id >= 1000 ? Math.floor(id / 100) : id);
+for (const id of model.mega.map(Number)) if (engine.hasMon(id)) CANDIDATE_IDS.push(id);
+const baseOf = (id) => (id >= 70000 && id < 90000 ? Math.floor((id - 70000) / 10) : id >= 1000 ? Math.floor(id / 100) : id);
+const tierOf = (id) => (isMega(id) ? model.tiers[id] : model.tiers[baseOf(id)]);
+const isApart = (a, b) => TEAM_APART.some(([x, y]) => (a === x && b === y) || (a === y && b === x));
+const isLegendCandidate = (id) => model.legend.includes(baseOf(id)) || (isMega(id) && Boolean(engine.monInfo(id).l));
 
 const bossIds = [];
 for (let id = 1; id <= 721; id++) if (engine.hasBoss(id)) bossIds.push(id);
@@ -94,7 +109,9 @@ for (const id of CANDIDATE_IDS) {
   metrics[id] = { elite: value / n, candy: burst / n, underground: ugShard / UNDERGROUND_THEMES.length };
 }
 const ids = CANDIDATE_IDS;
-if (ids.length !== 721 + FORM_IDS.length) throw new Error(`Expected 721 base species + ${FORM_IDS.length} forms, got ${ids.length}`);
+if (ids.length !== 721 + FORM_IDS.length + model.mega.length) {
+  throw new Error(`Expected ${721 + FORM_IDS.length + model.mega.length} candidates, got ${ids.length}`);
+}
 
 function percentiles(key) {
   const sorted = ids.map((id) => [id, metrics[id][key]]).sort((a, b) => a[1] - b[1]);
@@ -114,18 +131,26 @@ const pct = {
   elite: percentiles('elite'),
   candy: percentiles('candy'),
 };
-const scoreOf = (id) => {
+const rawScoreOf = (id) => {
   const underground = pct.underground[id];
   const elite = pct.elite[id];
   const candy = pct.candy[id];
-  return {
-    underground, elite, candy,
-    composite: 0.4 * underground + 0.35 * elite + 0.25 * candy,
-  };
+  return { underground, elite, candy, composite: 0.4 * underground + 0.35 * elite + 0.25 * candy };
+};
+const scoreOf = (id) => {
+  const s = rawScoreOf(id);
+  const composite = s.composite - (isMega(id) ? MEGA_PENALTY : 0);
+  return { ...s, composite };
 };
 const round1 = (x) => Math.round(x * 10) / 10;
-const daysFor = (id) => { const tier = model.tiers[baseOf(id)]; return round1((R5_GEMS * model.UNDERGROUND.GEM_PRICE[tier]) / SHARDS_PER_DAY); };
-const poolOf = (id) => { const tier = model.tiers[baseOf(id)]; return tier === 3 ? 'legendary' : tier === 2 ? 'rare' : 'common'; };
+const daysFor = (id) => round1((R5_GEMS * model.UNDERGROUND.GEM_PRICE[tierOf(id)]) / SHARDS_PER_DAY);
+const poolOf = (id) => {
+  const tier = tierOf(id);
+  if (tier === 3) return 'legendary';
+  if (tier === 2) return 'rare';
+  if (tier === 1 || tier === 0) return 'common';
+  return null; // tier 4 至尊 (including 8 至尊 Mega) are not sold in the three shop pools
+};
 const isFinalForm = (id) => !model.next[baseOf(id)];
 
 // ---- 2. Rank per type and pool ---------------------------------------------
@@ -139,13 +164,32 @@ function candidatesFor(pool, typeId) {
   });
 }
 
+function reasonFor(id, s) {
+  const tier = tierOf(id);
+  const days = daysFor(id);
+  const mega = isMega(id);
+  const parts = [];
+  parts.push(mega
+    ? `v0.6.252 Mega 形态（${TIER_NAME[tier]}池 ${model.UNDERGROUND.GEM_PRICE[tier]} 碎片；占队伍唯一 Mega 位，需对应 Mega 石，不可交换，综合已扣 ${MEGA_PENALTY} 分）`
+    : `v0.6.252 ${TIER_NAME[tier]}池（${model.UNDERGROUND.GEM_PRICE[tier]} 碎片）`);
+  parts.push(`R5 需 ${days} 天（15 颗 ÷ ${SHARDS_PER_DAY} 碎片/天）`);
+  parts.push(`本地模拟 地下 ${round1(s.underground)} / 精英 ${round1(s.elite)} / 糖果 ${round1(s.candy)}，综合 ${round1(s.composite)}`);
+  if (mega) parts.push('次选/备选仅列非 Mega 形态');
+  for (const [a, b] of TEAM_APART) {
+    if (id === a) parts.push(`与 ${nameOf(b)} 不可同队`);
+    if (id === b) parts.push(`与 ${nameOf(a)} 不可同队`);
+  }
+  if (baseOf(id) >= 650 && !mega) parts.push('卡洛斯新增，首次纳入三池');
+  return parts.join('；') + '。';
+}
+
 const generalRankUp = { legendary: [], rare: [], common: [], byType: [] };
 for (const pool of POOLS) {
   for (const [typeId, typeZh] of TYPES) {
     const ranked = candidatesFor(pool, typeId);
     if (!ranked.length) {
       generalRankUp[pool].push({
-        typeId, id: 0, name: `—（该池无原生${typeZh}系）`, alt: '', gems: typeZh,
+        typeId, id: 0, name: `—（该池无原生${typeZh}系）`, alt: '', gems: typeZh, mega: false,
         ug: null, boss: null, tower: null, avg: null, days15: null,
         reason: `当前池无原生${typeZh}系终阶宝可梦，建议将${typeZh}宝石留给其他池主力。`,
       });
@@ -153,22 +197,23 @@ for (const pool of POOLS) {
     }
     const [main, ...rest] = ranked;
     const s = scoreOf(main);
-    const tier = model.tiers[baseOf(main)];
+    const tier = tierOf(main);
     const types = engine.monInfo(main).t;
     const days = daysFor(main);
-    const isKalos = baseOf(main) >= 650;
+    const mainMega = isMega(main);
+    const alts = rest.filter((id) => {
+      if (mainMega && (isMega(id) || baseOf(id) === baseOf(main))) return false;
+      if (isApart(main, id)) return false;
+      return true;
+    });
     generalRankUp[pool].push({
-      typeId,
-      id: main,
-      name: nameOf(main),
-      alt: rest.slice(0, 4).map(nameOf).join(' / '),
+      typeId, id: main, name: nameOf(main),
+      alt: alts.slice(0, 5).map(nameOf).join(' / '),
       gems: types.map((t) => TYPE_ZH[t]).join(' / '),
-      ug: round1(s.underground),
-      boss: round1(s.elite),
-      tower: round1(s.candy),
-      avg: round1(s.composite),
-      days15: days,
-      reason: `v0.6.252 ${TIER_NAME[tier]}池（${model.UNDERGROUND.GEM_PRICE[tier]} 碎片）：R5 需 ${days} 天（15 颗 ÷ 450 碎片/天）；本地模拟 地下 ${round1(s.underground)} / 精英 ${round1(s.elite)} / 糖果 ${round1(s.candy)}，综合 ${round1(s.composite)}${isKalos ? '；卡洛斯新增，首次纳入三池' : ''}。`,
+      mega: mainMega,
+      ug: round1(s.underground), boss: round1(s.elite), tower: round1(s.candy),
+      avg: round1(s.composite), days15: days,
+      reason: reasonFor(main, s),
     });
   }
 }
@@ -183,48 +228,82 @@ for (const [typeId, typeZh, typeEn] of TYPES) {
   });
 }
 
-// ---- 3. Patch data.js (generalRankUp) --------------------------------------
+// ---- 3. Derived 2D priority Top-5 lists -----------------------------------
+function buildPriority2D() {
+  const finalIds = ids.filter((id) => isFinalForm(id));
+  const byScore = (a, b) => scoreOf(b).composite - scoreOf(a).composite || scoreOf(b).elite - scoreOf(a).elite || a - b;
+  const nonLegend = finalIds.filter((id) => !isLegendCandidate(id) && !isMega(id)).sort(byScore);
+  const shinyTop5 = nonLegend.slice(0, 5).map((id, i) => {
+    const s = round1(scoreOf(id).composite);
+    return {
+      name: nameOf(id), score: s.toFixed(1),
+      note: `非传说第${i + 1} · 综合 ${s}（地下 ${round1(pct.underground[id])} / 精英 ${round1(pct.elite[id])} / 糖果 ${round1(pct.candy[id])}）`,
+    };
+  });
+  const allFinal = [...finalIds].sort(byScore);
+  const tasteTop5 = allFinal.slice(0, 5).map((id, i) => {
+    const s = round1(scoreOf(id).composite);
+    const main = (engine.monInfo(id).b[1] >= engine.monInfo(id).b[3]) ? '辣（物攻 +20%）' : '涩（特攻 +20%）';
+    return { name: nameOf(id), score: s.toFixed(1), note: `${main} · 综合第${i + 1}${isMega(id) ? ' · Mega 形态' : ''}` };
+  });
+  const rankTop5 = [...finalIds].filter((id) => tierOf(id) >= 2).sort(byScore).slice(0, 5).map((id) => {
+    const s = scoreOf(id);
+    return {
+      name: nameOf(id), score: round1(s.composite).toFixed(1), days15: `${daysFor(id)}天`,
+      note: `${TIER_NAME[tierOf(id)]}${isMega(id) ? ' / Mega' : ''} · 终局 ${round1(s.elite)} · 省时 ${round1(s.underground)}${isMega(id) ? ` · 已扣 ${MEGA_PENALTY}` : ''}`,
+    };
+  });
+  return { version: 'v0.6.252', shinyTop5, tasteTop5, rankTop5 };
+}
+const priority2D = buildPriority2D();
+
+// ---- 4. Patch data.js (generalRankUp + priority2D) -------------------------
 const dataPath = path.join(root, 'data.js');
 let dataText = fs.readFileSync(dataPath, 'utf8');
-const startMarker = '  generalRankUp: {';
-const start = dataText.indexOf(startMarker);
-const endMatch = start >= 0 ? /\r?\n  otherSystems: \[/.exec(dataText.slice(start)) : null;
-if (start < 0 || !endMatch) throw new Error('generalRankUp block not found in data.js');
-const end = start + endMatch.index;
-const rendered = JSON.stringify(generalRankUp, null, 2).split('\n').map((line) => '  ' + line).join('\n');
-dataText = dataText.slice(0, start) + '  generalRankUp: ' + rendered.trimStart() + ',' + dataText.slice(end);
+function replaceObjectBlock(text, startMarker, endRegex, replacement) {
+  const start = text.indexOf(startMarker);
+  const endMatch = start >= 0 ? endRegex.exec(text.slice(start)) : null;
+  if (start < 0 || !endMatch) throw new Error(`Block not found: ${startMarker}`);
+  const end = start + endMatch.index;
+  return text.slice(0, start) + replacement + text.slice(end);
+}
+const renderBlock = (key, value) =>
+  '  ' + key + ': ' + JSON.stringify(value, null, 2).split('\n').map((line) => '  ' + line).join('\n').trimStart();
+dataText = replaceObjectBlock(dataText, '  generalRankUp: {', /\r?\n  otherSystems: \[/, renderBlock('generalRankUp', generalRankUp) + ',');
+dataText = replaceObjectBlock(dataText, '  priority2D: {', /\r?\n  endgameBenchmarks: \{/, renderBlock('priority2D', priority2D) + ',');
 fs.writeFileSync(dataPath, dataText);
 
-// ---- 4. Patch edison-data.js (rankPools, top 20 per pool) ------------------
+// ---- 5. Patch edison-data.js (rankPools, top 20 per pool) ------------------
 const edisonPath = path.join(root, 'edison-data.js');
 let edisonText = fs.readFileSync(edisonPath, 'utf8');
 const prefix = 'window.POKECATCH_EDISON_DATA = ';
 if (!edisonText.startsWith(prefix)) throw new Error('Unexpected edison-data.js format');
-const edisonJson = edisonText.slice(prefix.length).replace(/;\s*$/, '');
-const edison = JSON.parse(edisonJson);
+const edison = JSON.parse(edisonText.slice(prefix.length).replace(/;\s*$/, ''));
 const rankPools = {};
 for (const pool of POOLS) {
   const tierIds = POOL_TIERS[pool];
   rankPools[pool] = ids
-    .filter((id) => tierIds.includes(model.tiers[baseOf(id)]) && isFinalForm(id))
+    .filter((id) => tierIds.includes(tierOf(id)) && isFinalForm(id))
     .map((id) => ({ id, s: scoreOf(id) }))
     .sort((a, b) => b.s.composite - a.s.composite || b.s.elite - a.s.elite || a.id - b.id)
     .slice(0, 20)
     .map(({ id, s }) => ({
       id, name: nameOf(id), types: engine.monInfo(id).t.map((t) => TYPE_ZH[t]),
       score: Math.round(s.composite), end: round1(s.elite), res: round1(s.underground),
-      days15: daysFor(id), tier: TIER_NAME[model.tiers[baseOf(id)]],
+      days15: daysFor(id), tier: TIER_NAME[tierOf(id)], mega: isMega(id),
     }));
 }
 edison.rankPools = rankPools;
 fs.writeFileSync(edisonPath, prefix + JSON.stringify(edison) + ';\n');
 
-// ---- 5. Console summary -----------------------------------------------------
+// ---- 6. Console summary -----------------------------------------------------
 for (const pool of POOLS) {
   console.log(`\n[${pool}]`);
   for (const row of generalRankUp[pool]) {
-    console.log(`  ${row.typeId.padEnd(8)} ${row.id ? `${row.name} (#${row.id}) avg=${row.avg} days=${row.days15} | ${row.alt}` : row.name}`);
+    console.log(`  ${row.typeId.padEnd(8)} ${row.id ? `${row.name}${row.mega ? ' [MEGA]' : ''} (#${row.id}) avg=${row.avg} days=${row.days15} | ${row.alt}` : row.name}`);
   }
 }
+console.log('\npriority2D:', JSON.stringify(priority2D));
 const kalos = POOLS.flatMap((p) => generalRankUp[p]).filter((r) => r.id >= 650).length;
-console.log(`\nKalos 首选 entries: ${kalos}; rankPools sizes:`, Object.fromEntries(POOLS.map((p) => [p, rankPools[p].length])));
+const megaMains = POOLS.flatMap((p) => generalRankUp[p]).filter((r) => r.mega).length;
+console.log(`\nKalos 首选 entries: ${kalos}; Mega 首选 rows: ${megaMains}; rankPools sizes:`, Object.fromEntries(POOLS.map((p) => [p, rankPools[p].length])));

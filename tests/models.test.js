@@ -139,31 +139,51 @@ test("v0.6.252 snapshot: unchanged tiers, extended candy config and unlimited su
   assert.equal(model.tiers[130],2);
 });
 
-test("three gem pools cover Kalos species and match current client tiers", () => {
-  const baseOf = id => id >= 1000 ? Math.floor(id / 100) : id;
+test("three gem pools include Kalos, Mega forms and follow team rules", () => {
+  const megaIds = new Set(model.mega);
+  const isMegaId = id => megaIds.has(id);
+  const baseOf = id => isMegaId(id) ? Math.floor((id - 70000) / 10) : id >= 1000 ? Math.floor(id / 100) : id;
+  const tierOf = id => isMegaId(id) ? model.tiers[id] : model.tiers[baseOf(id)];
   const poolTiers = { legendary:[3], rare:[2], common:[1,0] };
+  const supremeMegas = [71501,71502,73801,73811,73821,73831,73841,77191];
+  const megaName = n => /^(超级|原始)/.test(n);
   for (const pool of ["legendary","rare","common"]) {
     const rows = guideData.generalRankUp[pool];
     assert.equal(rows.length,18);
     for (const row of rows) {
       if (!row.id) { assert.equal(row.avg,null); continue; }
       assert.ok(engine.hasMon(row.id),`${pool}/${row.typeId} unknown id ${row.id}`);
-      assert.ok(poolTiers[pool].includes(model.tiers[baseOf(row.id)]),`${pool}/${row.typeId} ${row.id} has tier ${model.tiers[baseOf(row.id)]}`);
+      assert.ok(poolTiers[pool].includes(tierOf(row.id)),`${pool}/${row.typeId} ${row.id} has tier ${tierOf(row.id)}`);
       assert.ok(engine.monInfo(row.id).t.includes(row.typeId),`${pool}/${row.typeId} ${row.id} type mismatch`);
       assert.ok(!row.name.startsWith("#"),`${pool}/${row.typeId} missing name for ${row.id}`);
+      assert.equal(row.mega,isMegaId(row.id));
+      assert.ok(!supremeMegas.includes(row.id),`至尊 Mega ${row.id} must stay outside the three shop pools`);
+      if (row.mega) {
+        const alts = row.alt.split(" / ").filter(Boolean);
+        assert.ok(alts.every(n => !megaName(n)),`${pool}/${row.typeId} Mega首选 alts must be non-Mega: ${row.alt}`);
+        assert.ok(!alts.includes(row.name),`${pool}/${row.typeId} alt repeats main`);
+        assert.match(row.reason,/占队伍唯一 Mega 位/);
+        assert.match(row.reason,/已扣 4 分/);
+      }
+      // TEAM_APART: main and alt options must never be an official incompatible pair.
+      const apart = [["焰白酋雷姆","莱希拉姆"],["暗黑酋雷姆","捷克罗姆"],["莱希拉姆","焰白酋雷姆"],["捷克罗姆","暗黑酋雷姆"]];
+      for (const [a,b] of apart) if (row.name === a) assert.ok(!row.alt.split(" / ").includes(b),`${pool}/${row.typeId} alt contains TEAM_APART partner ${b}`);
     }
   }
   const row = (pool,type) => guideData.generalRankUp[pool].find(r => r.typeId === type);
   assert.equal(row("legendary","fairy").name,"哲尔尼亚斯");
   assert.equal(row("legendary","dark").name,"伊裴尔塔尔");
   assert.match(row("legendary","ground").alt,/基格尔德/);
-  assert.equal(row("rare","grass").name,"布里卡隆");
-  assert.equal(row("rare","water").name,"暴鲤龙");
-  assert.match(row("rare","dark").alt,/甲贺忍蛙/);
+  assert.equal(row("rare","water").name,"超级暴鲤龙");
+  assert.equal(row("rare","water").mega,true);
+  assert.equal(row("rare","grass").name,"超级妙蛙花");
+  assert.match(row("rare","grass").alt,/布里卡隆/);
   assert.match(row("rare","psychic").alt,/妖火红狐/);
   assert.match(row("rare","fairy").alt,/花洁夫人/);
+  assert.match(row("rare","fairy").alt,/仙子伊布/);
   assert.equal(row("common","fighting").name,"霸道熊猫");
-  assert.equal(row("common","water").name,"帝牙海狮");
+  assert.equal(row("common","water").name,"超级呆壳兽");
+  assert.equal(row("common","fairy").name,"超级七夕青鸟");
   const text = JSON.stringify(guideData.generalRankUp);
   for (const name of ["哲尔尼亚斯","伊裴尔塔尔","基格尔德","蒂安希","胡帕","波尔凯尼恩"]) assert.ok(text.includes(name),name);
   const byType = guideData.generalRankUp.byType;
@@ -173,6 +193,38 @@ test("three gem pools cover Kalos species and match current client tiers", () =>
   for (const pool of ["legendary","rare","common"]) {
     const top = edisonData.rankPools[pool];
     assert.equal(top.length,20);
-    assert.ok(top.some(x => baseOf(x.id) >= 650),`${pool} rankPools should include Kalos species`);
+    if (pool !== "rare") assert.ok(top.some(x => baseOf(x.id) >= 650),`${pool} rankPools should include Kalos species`);
+    assert.ok(top.every(x => poolTiers[pool].includes(tierOf(x.id)) && !supremeMegas.includes(x.id)));
+    if (pool !== "legendary") assert.ok(top.some(x => x.mega),"rare/common rankPools should include Mega forms");
   }
+  const p2d = guideData.priority2D;
+  assert.equal(p2d.version,"v0.6.252");
+  for (const key of ["shinyTop5","tasteTop5","rankTop5"]) {
+    assert.equal(p2d[key].length,5);
+    assert.ok(p2d[key].every(x => x.name && x.score && x.note));
+  }
+  assert.ok(p2d.shinyTop5.every(x => !megaName(x.name)));
+});
+
+test("optimizer Mega roster exposes all 50 forms with legal move data", () => {
+  const roster = guide.optimizerMegaRoster();
+  assert.equal(roster.length,50);
+  assert.deepEqual(roster.map(m=>m.id).sort((a,b)=>a-b), model.mega.slice().sort((a,b)=>a-b));
+  assert.equal(roster.filter(m=>m.tier==="传说").length,8);
+  for (const m of roster) {
+    assert.ok(engine.hasMon(m.id),`missing Mega ${m.id}`);
+    assert.ok(m.moves.length > 0 && m.moves.length <= 6);
+    for (const mv of m.moves) assert.ok(mv.length === 4 && ["atk","spa"].includes(mv[1]) && mv[2] > 0 && typeof mv[3] === "string");
+  }
+});
+
+test("underground optimizer enforces one Mega and TEAM_APART pairs", () => {
+  const spec = id => ({id, level:100, rank:5});
+  const p1 = engine.optimizeUndergroundSquad("flooded",[spec(64602),spec(643)],{fromFloor:150});
+  assert.equal(p1.squad.length,1);
+  assert.ok(!(p1.squad.some(x=>x.id===64602) && p1.squad.some(x=>x.id===643)));
+  const p2 = engine.optimizeUndergroundSquad("flooded",[spec(64601),spec(644)],{fromFloor:150});
+  assert.equal(p2.squad.length,1);
+  const megas = engine.optimizeUndergroundSquad("flooded",[spec(71301),spec(70061),spec(70031)],{fromFloor:150});
+  assert.ok(megas.squad.filter(x=>model.mega.includes(x.id)).length <= 1);
 });

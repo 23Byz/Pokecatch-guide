@@ -1466,7 +1466,11 @@
     }
     scored.sort((a, b) => b.score - a.score);
 
-    // Pick top 3 legal unique-species (and max 1 Mega)
+    // Pick top 3 legal: unique species / form group, max 1 Mega, official TEAM_APART pairs
+    // ([643 Reshiram <-> 64602 White Kyurem], [644 Zekrom <-> 64601 Black Kyurem]).
+    const TEAM_APART_PAIRS = [[643, 64602], [644, 64601]];
+    const overlapsApart = (id, otherId) => TEAM_APART_PAIRS.some(([a, b]) =>
+      (id === a && otherId === b) || (id === b && otherId === a));
     const squad = [];
     const seenBase = new Set();
     let hasMega = false;
@@ -1476,8 +1480,9 @@
       if (seenBase.has(b)) continue;
       if (isMegaId(item.spec.id)) {
         if (hasMega) continue;
-        hasMega = true;
       }
+      if (squad.some((s) => overlapsApart(s.id, item.spec.id))) continue;
+      if (isMegaId(item.spec.id)) hasMega = true;
       seenBase.add(b);
       squad.push(item.spec);
     }

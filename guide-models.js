@@ -221,6 +221,14 @@
     });
   }
 
-  root.GuideModels = {megaRoster, unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
+  // Optimizer candidate entries for all 50 Mega / Primal forms (moves as [type, cat, power, label]).
+  function optimizerMegaRoster() {
+    return megaRoster().map(m => ({
+      id: m.id, tier: m.tier, types: m.types, base: m.base,
+      moves: m.moves.slice(0, 6).map(([type, cat, bp, name]) => [type, cat, bp, name])
+    })).filter(m => m.moves.length);
+  }
+
+  root.GuideModels = {megaRoster, optimizerMegaRoster, unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
   if (typeof document !== 'undefined') mount();
 })(typeof window !== 'undefined' ? window : globalThis);
