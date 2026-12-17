@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.252 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、三池榜单重算 · v0.6.252 18 系宝石升阶（含卡洛斯）、全图鉴补全与 18 属性伤害模拟器。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261217c" />
+    <link rel="stylesheet" href="styles.css?v=20261217d" />
   </head>
   <body>
     <header class="site-header">
@@ -216,11 +216,11 @@
         <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
           <div class="view-header">
             <p class="view-kicker">Formula Team Optimizer</p>
-            <h2>配队与战斗模拟（神兽 · 洞窟 · 糖果 · 首领 · 联盟）</h2>
+            <h2>配队与战斗模拟（神兽 · 传说团本 · 洞窟 · 糖果 · 首领 · 联盟）</h2>
             <div class="ed-pills">
               <span class="ed-pill is-accent">全图鉴含 <strong>50 只 Mega / 原始回归</strong>；存档模式只用已拥有形态</span>
               <span class="ed-pill">每队最多 <strong>1 Mega</strong>（唯一 Mega 位 · Mega 不可交换）；精英 I–V / 联盟限 <strong>1 传说</strong></span>
-              <span class="ed-pill is-teal">互斥：莱希拉姆↔焰白酋雷姆 · 捷克罗姆↔暗黑酋雷姆；同步存档可切换「仅从我的仓库求解」</span>
+              <span class="ed-pill is-teal">互斥：莱希拉姆↔焰白酋雷姆 · 捷克罗姆↔暗黑酋雷姆；传说超级团体战每周二更新</span>
             </div>
           </div>
 
@@ -228,6 +228,7 @@
             <div class="opt-controls-bar">
               <div id="opt-mode-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="配队求解场景">
                 <button type="button" class="tab-btn is-active" data-opt-mode="boss">神兽挑战 · 6 人队</button>
+                <button type="button" class="tab-btn" data-opt-mode="mraid">传说超级团体战 · 6 人队</button>
                 <button type="button" class="tab-btn" data-opt-mode="cave">地下洞窟 · 3 人队</button>
                 <button type="button" class="tab-btn" data-opt-mode="candy">糖果塔 · 6 人队</button>
                 <button type="button" class="tab-btn" data-opt-mode="world">世界首领 · 阿尔宙斯</button>
@@ -771,16 +772,16 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261217c"></script>
-    <script src="dex-data.js?v=20261217c"></script>
-    <script src="secrets-data.js?v=20261217c"></script>
-    <script src="edison-data.js?v=20261217c"></script>
-    <script src="edison-extra-data.js?v=20261217c"></script>
-    <script src="kalos-data.js?v=20261217c"></script>
-    <script src="model-data.js?v=20261217c"></script>
-    <script src="sim-engine.js?v=20261217c"></script>
-    <script src="guide-models.js?v=20261217c"></script>
-    <script src="raid-model.js?v=20261217c"></script>
-    <script src="app.js?v=20261217c"></script>
+    <script src="data.js?v=20261217d"></script>
+    <script src="dex-data.js?v=20261217d"></script>
+    <script src="secrets-data.js?v=20261217d"></script>
+    <script src="edison-data.js?v=20261217d"></script>
+    <script src="edison-extra-data.js?v=20261217d"></script>
+    <script src="kalos-data.js?v=20261217d"></script>
+    <script src="model-data.js?v=20261217d"></script>
+    <script src="sim-engine.js?v=20261217d"></script>
+    <script src="guide-models.js?v=20261217d"></script>
+    <script src="raid-model.js?v=20261217d"></script>
+    <script src="app.js?v=20261217d"></script>
   </body>
 </html>

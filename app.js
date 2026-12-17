@@ -433,6 +433,87 @@
   const WEEKDAY_ZH = { Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六", Sun: "周日" };
   const TASTE_SHORT = { atk: "辣·物攻", def: "酸·物防", spa: "涩·特攻", spd: "苦·特防", spe: "甜·速度", multi: "彩虹全味" };
 
+  // 传说超级团体战（Raid Méga légendaire）：公开客户端 v0.6.252 的
+  // MEGA_RAID.BOSSES 顺序与轮换规则；每周二（巴黎时间）更新一只，8 只循环。
+  // 每日公共快照（DAY_FILE）的 mega 字段会给出实际周 BOSS，可用于校正。
+  const MEGA_RAID_ROTATION = {
+    startDate: "2026-12-01",
+    bosses: [71501, 73801, 73821, 77191, 71502, 73841, 73811, 73831],
+    dayUrl: "https://qglircqqrtgdvxawisoz.supabase.co/storage/v1/object/public/day/"
+  };
+  let megaRaidLive = null;
+  let megaRaidFetchStarted = false;
+
+  function addDaysYmd(dateStr, days) {
+    const d = new Date(`${dateStr}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+  function megaRaidWeekStart(parisDate) {
+    const d = new Date(`${parisDate}T12:00:00Z`);
+    const delta = (d.getUTCDay() - 2 + 7) % 7; // 周二 = 2，取本周二（巴黎）
+    return addDaysYmd(parisDate, -delta);
+  }
+  function megaRaidRotationFrom(weekStart) {
+    const weeks = Math.round(
+      (Date.parse(`${weekStart}T12:00:00Z`) - Date.parse(`${MEGA_RAID_ROTATION.startDate}T12:00:00Z`)) / (7 * 86400000)
+    );
+    const n = MEGA_RAID_ROTATION.bosses.length;
+    return ((weeks % n) + n) % n;
+  }
+  function getMegaRaidWeekInfo(parisDate = getParisSchedule().date) {
+    const week = megaRaidWeekStart(parisDate);
+    let boss = null;
+    if (megaRaidLive && (!megaRaidLive.week || megaRaidLive.week === week) && MEGA_RAID_ROTATION.bosses.includes(megaRaidLive.boss)) {
+      boss = megaRaidLive.boss;
+    } else {
+      boss = MEGA_RAID_ROTATION.bosses[megaRaidRotationFrom(week)];
+    }
+    return { week, boss, idx: MEGA_RAID_ROTATION.bosses.indexOf(boss) };
+  }
+  function loadMegaRaidLiveWeek() {
+    if (megaRaidFetchStarted || typeof fetch !== "function") return;
+    megaRaidFetchStarted = true;
+    const date = getParisSchedule().date;
+    fetch(`${MEGA_RAID_ROTATION.dayUrl}${date}.json`, { cache: "no-store" })
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((d) => {
+        const boss = Number(d && d.mega && d.mega.boss);
+        if (!MEGA_RAID_ROTATION.bosses.includes(boss)) return;
+        const week = d.mega && typeof d.mega.week === "string" ? d.mega.week : null;
+        if (megaRaidLive && megaRaidLive.boss === boss && megaRaidLive.week === week) return;
+        megaRaidLive = { week, boss };
+        if (activeOptMode === "mraid") {
+          const prev = optTargetEl ? optTargetEl.value : "";
+          populateOptTargets();
+          if (prev && optTargetEl && [...optTargetEl.options].some((o) => o.value === prev)) optTargetEl.value = prev;
+          renderOptimizer();
+        }
+      })
+      .catch(() => {});
+  }
+  function megaRaidBossShortName(boss) {
+    return String(boss && boss.name ? boss.name : "").split(" (")[0];
+  }
+  function renderMegaRaidOptGroups() {
+    loadMegaRaidLiveWeek();
+    const info = getMegaRaidWeekInfo();
+    const n = MEGA_RAID_ROTATION.bosses.length;
+    const opts = [];
+    for (let k = 0; k < n; k++) {
+      const id = MEGA_RAID_ROTATION.bosses[(info.idx + k) % n];
+      const boss = data.bossProfiles.find((b) => b.id === id);
+      if (!boss) continue;
+      const date = addDaysYmd(info.week, k * 7);
+      const md = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+      const when = k === 0 ? "本周二" : k === 1 ? "下周二" : "周二";
+      const types = (boss.types || []).map((t) => typeNameMap[t] || t).join("/");
+      const label = `${k === 0 ? "★ " : ""}${when} ${md} · ${megaRaidBossShortName(boss)}（${types}）`;
+      opts.push(`<option value="${boss.id}">${esc(label)}</option>`);
+    }
+    return `<optgroup label="传说超级团体战 · 每周二轮换 (${opts.length})">${opts.join("")}</optgroup>`;
+  }
+
   function getParisSchedule(now = new Date()) {
     const parts = Object.fromEntries(
       new Intl.DateTimeFormat("en-CA", {
@@ -1616,8 +1697,9 @@
   };
 
   function populateOptTargets() {
+    const bossLike = activeOptMode === "boss" || activeOptMode === "mraid";
     if (optBossTierEl) {
-      optBossTierEl.hidden = activeOptMode !== "boss" && activeOptMode !== "league";
+      optBossTierEl.hidden = !bossLike && activeOptMode !== "league";
       if (!window._bossTierHtmlBackup) window._bossTierHtmlBackup = optBossTierEl.innerHTML;
       if (activeOptMode === "league") {
         const curV = Math.min(5, Math.max(1, Number(optBossTierEl.value || 1) || 1));
@@ -1629,7 +1711,7 @@
           `<option value="5">精英 V（敌全员 R5 · 传说宝石 + 终极边框）</option>`
         ].join("");
         optBossTierEl.value = String(curV);
-      } else if (activeOptMode === "boss" && window._bossTierHtmlBackup) {
+      } else if (bossLike && window._bossTierHtmlBackup) {
         const curV = optBossTierEl.value;
         optBossTierEl.innerHTML = window._bossTierHtmlBackup;
         if (curV !== "") optBossTierEl.value = curV;
@@ -1638,6 +1720,12 @@
     const EXTRA = window.POKECATCH_EDISON_EXTRA || null;
     if (activeOptMode === "boss") {
       optTargetEl.innerHTML = renderBossOptGroups("id");
+    } else if (activeOptMode === "mraid") {
+      optTargetEl.innerHTML = renderMegaRaidOptGroups();
+      const info = getMegaRaidWeekInfo();
+      if (info.boss != null && [...optTargetEl.options].some((o) => o.value === String(info.boss))) {
+        optTargetEl.value = String(info.boss);
+      }
     } else if (activeOptMode === "cave") {
       optTargetEl.innerHTML = caveThemeTargets.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
     } else if (activeOptMode === "world") {
@@ -1844,7 +1932,7 @@
     document.getElementById("candy-plan").hidden = !isCandy;
     const shield = activeOptMode === "world" && optTargetEl.value.startsWith("shield");
     optNightEl.disabled = shield || activeOptMode === "bloc";
-    optStatusEl.disabled = activeOptMode !== "boss";
+    optStatusEl.disabled = activeOptMode !== "boss" && activeOptMode !== "mraid";
     optTasteEl.disabled = shield || (optPoolEl.value === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
     window.GuideModels.modeNote(activeOptMode, importedSave);
     const poolMode = optPoolEl.value;
@@ -1866,7 +1954,7 @@
 
     const candidates = getCandidateRoster(poolMode);
 
-    if (activeOptMode === "boss") {
+    if (activeOptMode === "boss" || activeOptMode === "mraid") {
       const EDISON = window.POKECATCH_EDISON_DATA || null;
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
@@ -3865,6 +3953,9 @@
     const btn = e.target.closest("[data-opt-mode]");
     if (!btn) return;
     activeOptMode = btn.dataset.optMode;
+    if (activeOptMode === "mraid" && optBossTierEl && Number(optBossTierEl.value || 0) === 0) {
+      optBossTierEl.value = "1";
+    }
     syncOptModeButtons();
     populateOptTargets();
     renderOptimizer();
@@ -5392,7 +5483,8 @@
     }
     const bossJump = e.target.closest("[data-kalos-opt-boss]");
     if (bossJump) {
-      jumpToOptimizerTarget("boss", bossJump.dataset.kalosOptBoss);
+      const jumpId = Number(bossJump.dataset.kalosOptBoss);
+      jumpToOptimizerTarget(MEGA_RAID_ROTATION.bosses.includes(jumpId) ? "mraid" : "boss", jumpId);
       return;
     }
     const lgJump = e.target.closest("[data-kalos-opt-league]");

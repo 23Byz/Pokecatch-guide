@@ -256,3 +256,15 @@ test("underground optimizer enforces one Mega and TEAM_APART pairs", () => {
   const megas = engine.optimizeUndergroundSquad("flooded",[spec(71301),spec(70061),spec(70031)],{fromFloor:150});
   assert.ok(megas.squad.filter(x=>model.mega.includes(x.id)).length <= 1);
 });
+
+test("weekly Tuesday legendary Mega Raid roster is available to the boss optimizer", () => {
+  const raidIds = [71501,73801,73821,77191,71502,73841,73811,73831];
+  assert.deepEqual(raidIds.map(id => guideData.bossProfiles.find(b => b.id === id)?.name.split(" (")[0]), [
+    "超级超梦X","超级拉帝亚斯","原始盖欧卡","超级蒂安希","超级超梦Y","超级烈空坐","超级拉帝欧斯","原始固拉多"
+  ]);
+  for (const id of raidIds) {
+    assert.equal(model.tiers[id],4);
+    assert.equal(guideData.bossProfiles.find(b => b.id === id)?.gen,6);
+    assert.ok(engine.hasBoss(id),`sim-engine should support raid boss ${id}`);
+  }
+});
