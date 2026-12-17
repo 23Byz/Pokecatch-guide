@@ -6,10 +6,15 @@ require("../guide-models.js");
 const guide = global.GuideModels;
 global.window = global;
 require("../dex-data.js");
+require("../data.js");
+require("../edison-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
+const guideData = global.POKECATCH_GUIDE_DATA;
+const edisonData = global.POKECATCH_EDISON_DATA;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"2df7d0f5fb");
+  assert.equal(model.build,"19ed988358");
+  assert.equal(model.version,"0.6.252");
   assert.equal(model.mega.length,50);
   assert.equal(model.mega.filter(id=>engine.monInfo(id).l).length,8);
   for(let id=1;id<=721;id++) assert.ok(engine.hasMon(id));
@@ -120,4 +125,54 @@ test("Charizard, Mega X and Mega Y use distinct battle stats and typings", () =>
   const save = guide.collection({mons:[6,70061,70062].map(id=>({id,uid:String(id),rank:2,level:95}))},regions);
   assert.equal(save.ownedById.size,3);
   assert.equal(engine.computeStats(save.ownedById.get(70062).best).spa,406);
+});
+
+test("v0.6.252 snapshot: unchanged tiers, extended candy config and unlimited sugar", () => {
+  assert.equal(model.date,"2026-12-16");
+  assert.equal(model.source,"https://pokecatch-online.app/bundle/app.4fd8e4e847.js");
+  assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
+  assert.equal(model.CANDY_RUN.SB_SLOW,30);
+  assert.equal(model.CANDY_RUN.SKIP_PAY,10);
+  assert.match(guide.forecast("candy",100)[1],/无每日上限/);
+  for (const id of [716,717,718,719,720,721]) assert.equal(model.tiers[id],3);
+  assert.equal(model.tiers[652],2);
+  assert.equal(model.tiers[130],2);
+});
+
+test("three gem pools cover Kalos species and match current client tiers", () => {
+  const baseOf = id => id >= 1000 ? Math.floor(id / 100) : id;
+  const poolTiers = { legendary:[3], rare:[2], common:[1,0] };
+  for (const pool of ["legendary","rare","common"]) {
+    const rows = guideData.generalRankUp[pool];
+    assert.equal(rows.length,18);
+    for (const row of rows) {
+      if (!row.id) { assert.equal(row.avg,null); continue; }
+      assert.ok(engine.hasMon(row.id),`${pool}/${row.typeId} unknown id ${row.id}`);
+      assert.ok(poolTiers[pool].includes(model.tiers[baseOf(row.id)]),`${pool}/${row.typeId} ${row.id} has tier ${model.tiers[baseOf(row.id)]}`);
+      assert.ok(engine.monInfo(row.id).t.includes(row.typeId),`${pool}/${row.typeId} ${row.id} type mismatch`);
+      assert.ok(!row.name.startsWith("#"),`${pool}/${row.typeId} missing name for ${row.id}`);
+    }
+  }
+  const row = (pool,type) => guideData.generalRankUp[pool].find(r => r.typeId === type);
+  assert.equal(row("legendary","fairy").name,"哲尔尼亚斯");
+  assert.equal(row("legendary","dark").name,"伊裴尔塔尔");
+  assert.match(row("legendary","ground").alt,/基格尔德/);
+  assert.equal(row("rare","grass").name,"布里卡隆");
+  assert.equal(row("rare","water").name,"暴鲤龙");
+  assert.match(row("rare","dark").alt,/甲贺忍蛙/);
+  assert.match(row("rare","psychic").alt,/妖火红狐/);
+  assert.match(row("rare","fairy").alt,/花洁夫人/);
+  assert.equal(row("common","fighting").name,"霸道熊猫");
+  assert.equal(row("common","water").name,"帝牙海狮");
+  const text = JSON.stringify(guideData.generalRankUp);
+  for (const name of ["哲尔尼亚斯","伊裴尔塔尔","基格尔德","蒂安希","胡帕","波尔凯尼恩"]) assert.ok(text.includes(name),name);
+  const byType = guideData.generalRankUp.byType;
+  assert.equal(byType.length,18);
+  assert.ok(byType.find(r => r.typeId === "fairy").leg.includes("哲尔尼亚斯"));
+  assert.equal(byType.find(r => r.typeId === "poison").leg,"—");
+  for (const pool of ["legendary","rare","common"]) {
+    const top = edisonData.rankPools[pool];
+    assert.equal(top.length,20);
+    assert.ok(top.some(x => baseOf(x.id) >= 650),`${pool} rankPools should include Kalos species`);
+  }
 });

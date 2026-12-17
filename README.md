@@ -1,6 +1,6 @@
 # Pokecatch-guide
 
-Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.231](https://pokecatch-online.app/bundle/app.95e43dca13.js)，构建号 `2df7d0f5fb`，更新日志日期为 2026-12-12。完整校验值见 [model-data.js](model-data.js)。
+Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.252](https://pokecatch-online.app/bundle/app.4fd8e4e847.js)，构建号 `19ed988358`，更新日志日期为 2026-12-16。完整校验值见 [model-data.js](model-data.js)。
 
 [攻略站](https://leibnizxu-ship-it.github.io/Pokecatch-guide/) · [游戏](https://pokecatch-online.app/) · [主线速推图](images/main-story-guide.png)
 
@@ -25,5 +25,6 @@ Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.2
 
 - `python3 scripts/sync-models.py` 通过 curl 读取公开启动脚本、游戏与简体中文资源，校验文件名中的哈希前缀后提取参数。不会执行远程脚本，也不需要登录。
 - `python3 scripts/sync-models.py /path/to/snapshot` 从已有的 `boot.js`、`app.js` 和 `zh.js` 复现提取。快照目录应与本站源码目录分开。
-- `node --test tests/*.test.js` 检查数值、存档、伤害、配队与奖励边界。更新时对照构建号复核公式及测试样例。
-- 抓取脚本只生成模型数据。战斗逻辑、完整招式学习表、手工攻略与旧版排行榜不会随配置更新自动重算。服务器内部规则、实时首领和玩家账户信息不在公开客户端数据内。
+- `node scripts/update-pool-rankings.mjs` 按 `model-data.js` 的客户端稀有度重算 18 系传说 / 稀有 / 罕见·普通三池榜（写入 `data.js` 的 `generalRankUp` 与 `edison-data.js` 的 `rankPools`），覆盖 721 种基础宝可梦、20 种常用特殊形态与卡洛斯 #650–721；评分来自本地 `sim-engine.js` 模拟，不访问网络。规则或稀有度更新后应先跑 `sync-models.py`，再跑此脚本。
+- `node --test tests/*.test.js` 检查数值、存档、伤害、配队、奖励边界与三池覆盖。更新时对照构建号复核公式及测试样例。
+- 抓取脚本只生成模型数据；三池推荐需另行运行 `update-pool-rankings.mjs`。战斗逻辑、完整招式学习表、手工攻略与旧版排行榜不会随配置更新自动重算。服务器内部规则、实时首领和玩家账户信息不在公开客户端数据内。

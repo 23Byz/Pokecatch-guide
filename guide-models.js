@@ -165,7 +165,12 @@
       case 'candy': {
         const {level,rank,statMult} = candyStats(n);
         const label = n%c.CAMP ? 'Lv.'+level+' · R'+rank+' · 面板 ×'+statMult.toFixed(2) : '休整营地 · 恢复队伍';
-        return [label, '从第 1 层开始，至此累计可得 '+Math.min(c.SB_DAY,Math.floor(n/c.SB_EVERY)*c.SB_N)+' / 25 颗神奇糖。第 61 层首次遇到 R1，第 81 层起在 R5 之上每层再加 4%。'];
+        const dailyCap = c.SB_DAY ?? Infinity; // v0.6.252: client config uses 1/0, i.e. no daily cap
+        const earned = Math.min(dailyCap,Math.floor(n/c.SB_EVERY)*c.SB_N);
+        const sugar = dailyCap === Infinity
+          ? '从第 1 层开始，v0.6.252 起神奇糖无每日上限，至此累计可得 '+earned+' 颗。'
+          : '从第 1 层开始，至此累计可得 '+earned+' / '+dailyCap+' 颗神奇糖。';
+        return [label, sugar+'第 61 层首次遇到 R1，第 81 层起在 R5 之上每层再加 4%。'];
       }
       case 'world': {
         const seconds = Math.min(w.MAX_S,Math.max(w.MIN_S,w.RUN_S*(n/w.REF)**w.RUN_EXP));
