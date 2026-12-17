@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch 攻略百科自动同步存档
-// @namespace    https://github.com/23Byz/Pokecatch-guide
-// @version      1.1.0
+// @namespace    https://github.com/leibnizxu-ship-it/Pokecatch-guide
+// @version      1.2.0
 // @description  自动将 pokecatch-online.app 的最新游戏存档（仅 gachamon-save-v1，不含登录凭证）同步到更新版 Pokecatch-guide 攻略页（默认 23Byz GitHub Pages，可在油猴菜单切换地址）
 // @match        https://pokecatch-online.app/*
 // @match        https://23byz.github.io/Pokecatch-guide/*
