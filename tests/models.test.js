@@ -15,8 +15,8 @@ const edisonData = global.POKECATCH_EDISON_DATA;
 const extraData = global.POKECATCH_EDISON_EXTRA;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"19ed988358");
-  assert.equal(model.version,"0.6.252");
+  assert.equal(model.build,"9e78ef7b17");
+  assert.equal(model.version,"0.6.313");
   assert.equal(model.mega.length,50);
   assert.equal(model.mega.filter(id=>engine.monInfo(id).l).length,8);
   for(let id=1;id<=721;id++) assert.ok(engine.hasMon(id));
@@ -129,9 +129,9 @@ test("Charizard, Mega X and Mega Y use distinct battle stats and typings", () =>
   assert.equal(engine.computeStats(save.ownedById.get(70062).best).spa,406);
 });
 
-test("v0.6.252 snapshot: unchanged tiers, extended candy config and unlimited sugar", () => {
-  assert.equal(model.date,"2026-12-16");
-  assert.equal(model.source,"https://pokecatch-online.app/bundle/app.4fd8e4e847.js");
+test("v0.6.313 snapshot: unchanged tiers, extended candy config and unlimited sugar", () => {
+  assert.equal(model.date,"2026-12-23");
+  assert.equal(model.source,"https://pokecatch-online.app/bundle/app.ed54d3cde5.js");
   assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
   assert.equal(model.CANDY_RUN.SB_SLOW,30);
   assert.equal(model.CANDY_RUN.SKIP_PAY,10);
@@ -228,7 +228,7 @@ test("three gem pools include Kalos, Mega forms and follow team rules", () => {
     if (pool !== "legendary") assert.ok(top.some(x => x.mega),"rare/common rankPools should include Mega forms");
   }
   const p2d = guideData.priority2D;
-  assert.equal(p2d.version,"v0.6.252");
+  assert.equal(p2d.version,"v0.6.313");
   for (const key of ["shinyTop5","tasteTop5","rankTop5"]) {
     assert.equal(p2d[key].length,5);
     assert.ok(p2d[key].every(x => x.name && x.score && x.note));

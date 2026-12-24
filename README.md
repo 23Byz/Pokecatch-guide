@@ -1,8 +1,15 @@
 # Pokecatch-guide
 
-Poke'Catch 中文攻略工作台（基于原作者 [leibnizxu-ship-it/Pokecatch-guide](https://github.com/leibnizxu-ship-it/Pokecatch-guide) 的攻略站同步更新，非官方玩家工具）。当前规则来源为 [公开客户端 v0.6.252](https://pokecatch-online.app/bundle/app.4fd8e4e847.js)，构建号 `19ed988358`，更新日志日期为 2026-12-16。完整校验值见 [model-data.js](model-data.js)。
+Poke'Catch 中文攻略工作台（基于原作者 [leibnizxu-ship-it/Pokecatch-guide](https://github.com/leibnizxu-ship-it/Pokecatch-guide) 的攻略站同步更新，非官方玩家工具）。当前规则来源为 [公开客户端 v0.6.313](https://pokecatch-online.app/bundle/app.ed54d3cde5.js)，构建号 `9e78ef7b17`，更新日志日期为 2026-12-23。完整校验值见 [model-data.js](model-data.js)。
 
 [攻略站（23Byz 更新版）](https://23byz.github.io/Pokecatch-guide/) · [游戏](https://pokecatch-online.app/) · [主线速推图](images/main-story-guide.png)
+
+## v0.6.313 更新要点（2026-12-24 同步）
+
+- 客户端同步：公开客户端更新至 v0.6.313（构建号 `9e78ef7b17`，2026-12-23）。逐项对比 `model-data.js`：tiers、招式/伤害、`ELITE_ADJ` / `ELITE_CHROMA`、宝石价格与糖果塔等数值与 v0.6.252 完全一致，因此三池榜、异色推荐阵容与配队模拟无需重算；仅更新版本号、缓存号（`20261224a`）与文档。
+- 解析兼容：v0.6.313 不再用 `Z=/De=` 字段保存精英/异色倍率；`sync-models.py` 改为按 `LegendZones` 导出名定位压缩变量并做括号配对提取，构建改名后仍可复现。
+- 版本区间变化（v0.6.252 → v0.6.313，据公开更新日志）：新增好友 / 每日礼物 / 出借宝可梦（每队最多租 1 只，可参与地下、神兽区精英、联盟与传说超级团体战）与交易市场行情；异色团本 Boss HP 按队伍阶数重新平衡（伤害不变）；Boss 怒气改为按实际上场数量充能（6 人队不变）；神兽异色挑战达到精英 V 即开放，每次战胜均可投球 1% 捕获。
+- 传说超级团体战 · 下周二：以公共每日快照 `day/<巴黎日期>.json` 的 `mega`（本周）与 `megaNext`（下周）为准。按 2026-12-24 快照：本周二 12-22 为 **超级拉帝亚斯（73801）**，下周二 **12-29 为原始固拉多（73831）**。下拉框第一项（★ 本周二）为当前 BOSS，第二项为下周二的实际 BOSS；其余 6 周按客户端 `MEGA_RAID.BOSSES` 名单顺序补齐不重复（快照未覆盖的周标“预计”），断网时回退 2026-12-01 起的 8 周循环公式。
 
 ## v0.6.252 更新要点
 
@@ -22,7 +29,7 @@ Poke'Catch 中文攻略工作台（基于原作者 [leibnizxu-ship-it/Pokecatch-
 - 公式配队 · Mega 与队伍规则：全图鉴候选新增全部 50 只 Mega / 原始回归（存档模式只用实际拥有的形态）；统一执行每队最多 1 Mega、同种 / 形态去重、互斥对校验；地下洞窟 optimizer 补上互斥对检查；精英 / 联盟每队最多 1 只传说（传说 Mega 计入传说数）；Mega 不可交换为提示标注。
 - 公式配队 · 神兽异色挑战：公开客户端 v0.6.252 的神兽精英 V 通关后会开放“异色”（Chroma）挑战。配队难度新增 **异色** 档位：沿用精英 V 减伤/异常抗性档位，Boss 变为异色（全属性 +10%）并叠加客户端 `ELITE_CHROMA` 每只首领的 `[HP, power]` 倍率；战胜后每次精灵球（Ultra Ball）1% 捕获，无树果加成与保底（捕率与保底不计入阵容模拟）。`model-data.js` 已导出 `ELITE_ADJ` / `ELITE_CHROMA`，`sim-engine.js` 支持 tier 6。
 - 异色神兽推荐阵容：为全部 67 只非 Mega 神兽（含卡洛斯 7 只）各自计算并写入 `edison-extra-data.js` 的 `bossVariants[6]`（`scripts/update-shiny-legend-teams.mjs`），包含 **稳刷推荐**（R5 满配 · +20% 主攻口味 · 非传说成员可用异色）6 人队；另在零闪方案胜率 ≥50% 时附带 **零闪方案**（R5 满配 · 无闪）。阵容遵守 1 Mega、1 传说、同种/糖果家族去重、互斥对与不包含首领自身；页面选择“异色神兽”后会默认展示稳刷推荐阵容。
-- 公式配队 · 传说超级团体战：新增“传说超级团体战 · 6 人队”页签，接入每周二（巴黎时间）轮换的 8 只首领：超级超梦 X / 超级拉帝亚斯 / 原始盖欧卡 / 超级蒂安希 / 超级超梦 Y / 超级烈空坐 / 超级拉帝欧斯 / 原始固拉多。名单与顺序来自公开客户端 `MEGA_RAID.BOSSES`（自 2026-12-01 起每 7 天循环）；下拉框列出本周二及后续 7 周日期并默认选中本周 BOSS，阶段默认精英 I、可切换 I–V；页面会尝试读取公共每日快照 `day/<日期>.json` 的 `mega` 字段校正本周 BOSS（断网时回退本地公式）。卡洛斯图鉴 8 个团本的“去配队”按钮会直接跳到该页签并选中对应 BOSS。
+- 公式配队 · 传说超级团体战：新增“传说超级团体战 · 6 人队”页签，接入每周二（巴黎时间）轮换的 8 只首领：超级超梦 X / 超级拉帝亚斯 / 原始盖欧卡 / 超级蒂安希 / 超级超梦 Y / 超级烈空坐 / 超级拉帝欧斯 / 原始固拉多。名单与顺序来自公开客户端 `MEGA_RAID.BOSSES`（自 2026-12-01 起每 7 天循环）；下拉框列出本周二及后续 7 周日期并默认选中本周 BOSS，阶段默认精英 I、可切换 I–V；页面会读取公共每日快照 `day/<日期>.json` 的 `mega`（本周）与 `megaNext`（下周）校正排期（2026-12-22 起实际排期与本地公式不同，例如 12-29 为原始固拉多；断网时回退本地公式）。卡洛斯图鉴 8 个团本的“去配队”按钮会直接跳到该页签并选中对应 BOSS。
 - 公式配队 · 定向培养：新增 **定向培养** 页签。只使用存档里真实拥有的宝可梦（仓库与队伍、培育屋 `pension.mons`、地下探索 `under.slots`，按 uid 去重；`guide-models.js` 的 `allOwnedMons` / `collection` 已合并这些来源），围绕指定目标（可选普通 / 精英 I–V / 异色，例如“异色 · 焰白酋雷姆”）把每只拉到 **Lv.100 · R5 · 主攻口味 +20%**（已拥有的异色个体优先计入其异色加成）后用 `sim-engine.js` 求解最高胜率 6 人队；遵守 1 Mega、1 传说（精英 / 异色 / 联盟）、同种与糖果家族去重、互斥对及不包含目标本体。页面同时显示“当前存档直接打”的胜率对比、每只的现有等级/阶数与目标口味、逐只培养步骤、还差的等级与升阶宝石（按类型/阶级从库存扣减并折算金币）、你的仓库候选评分表，以及理论稳刷队中尚未拥有的成员对照。神兽挑战结果下方也有“用我的存档「定向培养」→”按钮，可带当前目标与难度直接跳转。
 - 定向培养 · 备选与进度修正：单人评分 ≠ 组队优先级——备选分更高却没进前六，可能因限 1 传说 / 限 1 Mega / 同种或糖果家族 / 互斥对，或同胜率下 **培养负担** 更高。培养负担 = 升阶宝石折算金币 + 等级差 × 100（仅用于排序）；同胜率时默认优先换入培养负担更小（升满更快）的成员（`training-planner.js` 的 `refineTeamForProgress`），并在上方提供「同胜率：优先更省资源 / 更快更稳」取向切换。培养路线按“换下后的实测影响”排序（越不可替代越靠前），表格增设 **组队实测** 列，备选直接给出“换入后胜率”与顶替对象。
 - 其他同步：`data.js` 的 `generalRankUp` 新增 `ownMega` 字段；重新生成 `data.js` / `edison-data.js`；更新页面规则横幅、缓存版本 `20261217g`、脚本注释与 28 项测试（含周轮换名单、异色倍率、67 只异色推荐阵容合法性、Mega 次选与自身 Mega 标签、培育屋/地下探索归属、定向培养求解合法性与同胜率省资源换入校验）。
@@ -61,7 +68,7 @@ Poke'Catch 中文攻略工作台（基于原作者 [leibnizxu-ship-it/Pokecatch-
 
 ## 更新与验证
 
-- `python3 scripts/sync-models.py` 通过 curl 读取公开启动脚本、游戏与简体中文资源，校验文件名中的哈希前缀后提取参数。不会执行远程脚本，也不需要登录。
+- `python3 scripts/sync-models.py` 通过 curl 读取公开启动脚本、游戏与简体中文资源，校验文件名中的哈希前缀后提取参数。不会执行远程脚本，也不需要登录。精英/异色倍率分别按 `LegendZones` 导出的 `ELITE_ADJ` / `ELITE_CHROMA` 变量名定位对象并括号配对提取（v0.6.313 构建改名不影响）。
 - `python3 scripts/sync-models.py /path/to/snapshot` 从已有的 `boot.js`、`app.js` 和 `zh.js` 复现提取。快照目录应与本站源码目录分开。
 - `node scripts/update-pool-rankings.mjs` 按 `model-data.js` 的客户端稀有度重算 18 系传说 / 稀有 / 罕见·普通三池榜（写入 `data.js` 的 `generalRankUp`、`priority2D` 与 `edison-data.js` 的 `rankPools`），覆盖 721 种基础宝可梦、20 种常用特殊形态、50 只 Mega / 原始回归与卡洛斯 #650–721；Mega 综合分 -4，次选/备选可含其他精灵的 Mega 形态且同种本体不重复，自动剔除互斥对；首选本体有同池 Mega 时输出 `ownMega` 字段供页面显示“可 Mega”标签。评分来自本地 `sim-engine.js` 模拟，不访问网络。规则或稀有度更新后应先跑 `sync-models.py`，再跑此脚本。
 - `node scripts/update-shiny-legend-teams.mjs` 按 `model-data.js` 的 `ELITE_CHROMA` 与 `sim-engine.js` 的 tier 6 异色 Boss 模型，为全部 67 只非 Mega 神兽重新求解并写入 `edison-extra-data.js` 的 `bossVariants[6]`（稳刷推荐；零闪方案在胜率 ≥50% 时保留），不访问网络。规则或倍率更新后运行此脚本。

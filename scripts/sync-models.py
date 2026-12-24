@@ -95,13 +95,33 @@ from functools import lru_cache
 def numeric_object(body):
     return object_literal(re.sub(r'([:,\[])\.', r'\g<1>0.', body))
 
-# LegendZones 精英档位倍率 Z (ELITE_ADJ: 每 Boss 5 档 [hp, power]) 与异色倍率 De (ELITE_CHROMA: [hp, power]).
+# LegendZones 精英档位倍率 (ELITE_ADJ: 每 Boss 5 档 [hp, power]) 与异色倍率 (ELITE_CHROMA: [hp, power]).
 # 异色挑战在精英 V 基础上再乘异色倍率，且 Boss 为异色（全属性 +10%）.
-elite_adj = re.search(r',Z=\{(\d+:.+?)\},De=\{([^{}]+)\},Be=\{', s, re.S)
-if not elite_adj:
-    raise ValueError('Check ELITE_ADJ / ELITE_CHROMA schema')
-data['ELITE_ADJ'] = numeric_object('{' + elite_adj[1] + '}')
-data['ELITE_CHROMA'] = numeric_object('{' + elite_adj[2] + '}')
+# v0.6.313 起这两个常量由压缩变量对象直接挂到 LegendZones 导出，不再有 Z=/De= 字段；
+# 通过导出名找到对应变量名后再做括号配对提取，避免构建改名导致失配。
+def object_at(text, name):
+    idx = text.find(',' + name + '={')
+    if idx < 0:
+        idx = text.find(';' + name + '={')
+    if idx < 0:
+        raise ValueError(f'Check {name} object definition')
+    start = text.index('{', idx)
+    depth = 0
+    for pos in range(start, len(text)):
+        ch = text[pos]
+        if ch == '{':
+            depth += 1
+        elif ch == '}':
+            depth -= 1
+            if depth == 0:
+                return text[start:pos + 1]
+    raise ValueError(f'Check {name} object end')
+
+elite_names = re.search(r'ELITE_ADJ:([\w$]+),ELITE_CHROMA:([\w$]+)', s)
+if not elite_names:
+    raise ValueError('Check ELITE_ADJ / ELITE_CHROMA exports')
+data['ELITE_ADJ'] = numeric_object(object_at(s, elite_names[1]))
+data['ELITE_CHROMA'] = numeric_object(object_at(s, elite_names[2]))
 if len(data['ELITE_CHROMA']) < 55 or len(data['ELITE_ADJ']) < 55:
     raise ValueError('Check ELITE_CHROMA entries')
 

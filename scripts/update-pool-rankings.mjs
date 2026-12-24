@@ -175,8 +175,8 @@ function reasonFor(id, s) {
   const mega = isMega(id);
   const parts = [];
   parts.push(mega
-    ? `v0.6.252 Mega 形态（${TIER_NAME[tier]}池 ${model.UNDERGROUND.GEM_PRICE[tier]} 碎片；占队伍唯一 Mega 位，需对应 Mega 石，不可交换，综合已扣 ${MEGA_PENALTY} 分）`
-    : `v0.6.252 ${TIER_NAME[tier]}池（${model.UNDERGROUND.GEM_PRICE[tier]} 碎片）`);
+    ? `v${model.version} Mega 形态（${TIER_NAME[tier]}池 ${model.UNDERGROUND.GEM_PRICE[tier]} 碎片；占队伍唯一 Mega 位，需对应 Mega 石，不可交换，综合已扣 ${MEGA_PENALTY} 分）`
+    : `v${model.version} ${TIER_NAME[tier]}池（${model.UNDERGROUND.GEM_PRICE[tier]} 碎片）`);
   parts.push(`R5 需 ${days} 天（15 颗 ÷ ${SHARDS_PER_DAY} 碎片/天）`);
   parts.push(`本地模拟 地下 ${round1(s.underground)} / 精英 ${round1(s.elite)} / 糖果 ${round1(s.candy)}，综合 ${round1(s.composite)}`);
   if (mega) parts.push('次选/备选可含其他精灵的 Mega 形态，不与同种本体重复');
@@ -277,7 +277,7 @@ function buildPriority2D() {
       note: `${TIER_NAME[tierOf(id)]}${isMega(id) ? ' / Mega' : ''} · 终局 ${round1(s.elite)} · 省时 ${round1(s.underground)}${isMega(id) ? ` · 已扣 ${MEGA_PENALTY}` : ''}`,
     };
   });
-  return { version: 'v0.6.252', shinyTop5, tasteTop5, rankTop5 };
+  return { version: `v${model.version}`, shinyTop5, tasteTop5, rankTop5 };
 }
 const priority2D = buildPriority2D();
 

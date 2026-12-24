@@ -433,15 +433,17 @@
   const WEEKDAY_ZH = { Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六", Sun: "周日" };
   const TASTE_SHORT = { atk: "辣·物攻", def: "酸·物防", spa: "涩·特攻", spd: "苦·特防", spe: "甜·速度", multi: "彩虹全味" };
 
-  // 传说超级团体战（Raid Méga légendaire）：公开客户端 v0.6.252 的
-  // MEGA_RAID.BOSSES 顺序与轮换规则；每周二（巴黎时间）更新一只，8 只循环。
-  // 每日公共快照（DAY_FILE）的 mega 字段会给出实际周 BOSS，可用于校正。
+  // 传说超级团体战（Raid Méga légendaire）：公开客户端 v0.6.313 的
+  // MEGA_RAID.BOSSES 8 只名单；每周二（巴黎时间）轮换。
+  // 实际每周 BOSS 以公共每日快照的 mega（本周）/ megaNext（下周）为准
+  // （2026-12-22 起实际排期与客户端本地回退公式不完全一致，例如 12-29 为原始固拉多）；
+  // 断网或快照未带这两个字段时，回退到 2026-12-01 起的 8 周循环公式。
   const MEGA_RAID_ROTATION = {
     startDate: "2026-12-01",
     bosses: [71501, 73801, 73821, 77191, 71502, 73841, 73811, 73831],
     dayUrl: "https://qglircqqrtgdvxawisoz.supabase.co/storage/v1/object/public/day/"
   };
-  let megaRaidLive = null;
+  const megaRaidLiveWeeks = new Map(); // 周二日期 -> bossId（来自 day 文件 mega / megaNext）
   let megaRaidFetchStarted = false;
 
   function addDaysYmd(dateStr, days) {
@@ -461,32 +463,71 @@
     const n = MEGA_RAID_ROTATION.bosses.length;
     return ((weeks % n) + n) % n;
   }
+  function megaRaidLiveBoss(week) {
+    const boss = megaRaidLiveWeeks.get(week);
+    return MEGA_RAID_ROTATION.bosses.includes(boss) ? boss : null;
+  }
   function getMegaRaidWeekInfo(parisDate = getParisSchedule().date) {
     const week = megaRaidWeekStart(parisDate);
-    let boss = null;
-    if (megaRaidLive && (!megaRaidLive.week || megaRaidLive.week === week) && MEGA_RAID_ROTATION.bosses.includes(megaRaidLive.boss)) {
-      boss = megaRaidLive.boss;
-    } else {
-      boss = MEGA_RAID_ROTATION.bosses[megaRaidRotationFrom(week)];
+    const live = megaRaidLiveBoss(week);
+    const boss = live || MEGA_RAID_ROTATION.bosses[megaRaidRotationFrom(week)];
+    return { week, boss, idx: MEGA_RAID_ROTATION.bosses.indexOf(boss), live: Boolean(live) };
+  }
+  // 生成从 weekStart 起的 count 周排期：快照里有的周直接取 mega/megaNext；
+  // 其余周按客户端名单顺序继续，跳过已用过的 BOSS，保证 8 周不重复。
+  function megaRaidSchedule(weekStart, count = MEGA_RAID_ROTATION.bosses.length) {
+    const bosses = MEGA_RAID_ROTATION.bosses;
+    const n = bosses.length;
+    const used = new Set();
+    let cursor = null;
+    const out = [];
+    for (let k = 0; k < count; k++) {
+      const week = addDaysYmd(weekStart, k * 7);
+      let boss = megaRaidLiveBoss(week);
+      const live = Boolean(boss);
+      if (!boss) {
+        if (cursor == null) {
+          boss = bosses[megaRaidRotationFrom(week)];
+        } else {
+          let idx = cursor;
+          for (let step = 0; step < n; step++) {
+            idx = (idx + 1) % n;
+            if (!used.has(bosses[idx])) { boss = bosses[idx]; break; }
+          }
+          if (!boss) boss = bosses[megaRaidRotationFrom(week)];
+        }
+      }
+      used.add(boss);
+      cursor = bosses.indexOf(boss);
+      out.push({ week, boss, live });
     }
-    return { week, boss, idx: MEGA_RAID_ROTATION.bosses.indexOf(boss) };
+    return out;
   }
   function loadMegaRaidLiveWeek() {
     if (megaRaidFetchStarted || typeof fetch !== "function") return;
     megaRaidFetchStarted = true;
     const date = getParisSchedule().date;
+    const oldBoss = getMegaRaidWeekInfo().boss;
     fetch(`${MEGA_RAID_ROTATION.dayUrl}${date}.json`, { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : null))
       .then((d) => {
-        const boss = Number(d && d.mega && d.mega.boss);
-        if (!MEGA_RAID_ROTATION.bosses.includes(boss)) return;
-        const week = d.mega && typeof d.mega.week === "string" ? d.mega.week : null;
-        if (megaRaidLive && megaRaidLive.boss === boss && megaRaidLive.week === week) return;
-        megaRaidLive = { week, boss };
+        let changed = false;
+        for (const entry of [d && d.mega, d && d.megaNext]) {
+          if (!entry || typeof entry.week !== "string") continue;
+          const boss = Number(entry.boss);
+          if (!MEGA_RAID_ROTATION.bosses.includes(boss)) continue;
+          if (megaRaidLiveWeeks.get(entry.week) === boss) continue;
+          megaRaidLiveWeeks.set(entry.week, boss);
+          changed = true;
+        }
+        if (!changed) return;
         if (activeOptMode === "mraid") {
           const prev = optTargetEl ? optTargetEl.value : "";
           populateOptTargets();
-          if (prev && optTargetEl && [...optTargetEl.options].some((o) => o.value === prev)) optTargetEl.value = prev;
+          // 用户手动选过别的 BOSS 就保留；否则跟随快照切到实际本周 BOSS。
+          if (prev && prev !== String(oldBoss) && optTargetEl && [...optTargetEl.options].some((o) => o.value === prev)) {
+            optTargetEl.value = prev;
+          }
           renderOptimizer();
         }
       })
@@ -498,19 +539,18 @@
   function renderMegaRaidOptGroups() {
     loadMegaRaidLiveWeek();
     const info = getMegaRaidWeekInfo();
-    const n = MEGA_RAID_ROTATION.bosses.length;
+    const schedule = megaRaidSchedule(info.week, MEGA_RAID_ROTATION.bosses.length);
     const opts = [];
-    for (let k = 0; k < n; k++) {
-      const id = MEGA_RAID_ROTATION.bosses[(info.idx + k) % n];
-      const boss = data.bossProfiles.find((b) => b.id === id);
-      if (!boss) continue;
-      const date = addDaysYmd(info.week, k * 7);
-      const md = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+    schedule.forEach((slot, k) => {
+      const boss = data.bossProfiles.find((b) => b.id === slot.boss);
+      if (!boss) return;
+      const md = `${Number(slot.week.slice(5, 7))}/${Number(slot.week.slice(8, 10))}`;
       const when = k === 0 ? "本周二" : k === 1 ? "下周二" : "周二";
+      const est = k >= 2 && !slot.live ? "（预计）" : "";
       const types = (boss.types || []).map((t) => typeNameMap[t] || t).join("/");
-      const label = `${k === 0 ? "★ " : ""}${when} ${md} · ${megaRaidBossShortName(boss)}（${types}）`;
+      const label = `${k === 0 ? "★ " : ""}${when} ${md} · ${megaRaidBossShortName(boss)}（${types}）${est}`;
       opts.push(`<option value="${boss.id}">${esc(label)}</option>`);
-    }
+    });
     return `<optgroup label="传说超级团体战 · 每周二轮换 (${opts.length})">${opts.join("")}</optgroup>`;
   }
 
@@ -4641,11 +4681,11 @@
   if (gemRarityBannerEl) {
     gemRarityBannerEl.innerHTML = `
       <div class="callout">
-        <strong>v0.6.252 升阶用石与三池重算</strong>
+        <strong>v0.6.313 客户端复核 · 升阶用石与三池榜</strong>
         <ul class="ed-bullets">
-          <li>v0.6.231 起并沿用至 v0.6.252：胡地、耿鬼、暴鲤龙、电龙、大钢蛇、黑鲁加、波士可多拉、电击兽、电击魔兽、迷唇姐和巨翅飞鱼用稀有宝石（340 碎片）；勾魂眼和大嘴娃用罕见宝石（170 碎片）。</li>
+          <li>v0.6.231 起沿用至今（v0.6.313 仍相同）：胡地、耿鬼、暴鲤龙、电龙、大钢蛇、黑鲁加、波士可多拉、电击兽、电击魔兽、迷唇姐和巨翅飞鱼用稀有宝石（340 碎片）；勾魂眼和大嘴娃用罕见宝石（170 碎片）。</li>
           <li>普通 Mega 保留原阶数。8 只至尊 Mega 使用至尊宝石，柜台不售，也不能合成。</li>
-          <li>三池榜已按 v0.6.252 客户端稀有度重算，并纳入 <strong>50 只 Mega / 原始回归形态</strong>与卡洛斯 #650–721：传说 / 稀有 / 罕见·普通池各自按形态所在档位入池；8 只至尊 Mega 属至尊宝石池，不进三池。</li>
+          <li>三池榜已按 v0.6.313 客户端稀有度复核（数值与 v0.6.252 相同），并纳入 <strong>50 只 Mega / 原始回归形态</strong>与卡洛斯 #650–721：传说 / 稀有 / 罕见·普通池各自按形态所在档位入池；8 只至尊 Mega 属至尊宝石池，不进三池。</li>
           <li>配队规则修正：每队最多 1 只超级进化宝可梦（Mega 占唯一 Mega 位、需对应 Mega 石、<strong>不可交换</strong>），Mega 形态综合分统一 <strong>-4 分</strong>；次选/备选同样按综合分排序，可含其他精灵的 Mega 形态（同种本体与其 Mega 不会重复出现）。</li>
           <li>神兽限制：精英 / 联盟每队最多 1 只传说；<strong>莱希拉姆 ↔ 焰白酋雷姆</strong>、<strong>捷克罗姆 ↔ 暗黑酋雷姆</strong> 不可同队（次选/备选已自动剔除互斥项）。</li>
           <li>综合分 = 地下 40% + 精英 35% + 糖果 25%（本地模拟百分位）；R5 天数按 15 颗宝石 × 单价 ÷ 450 碎片/天估算。二维 Top5 与 rankPools 同步重算。</li>
@@ -4662,7 +4702,7 @@
     renderBudget(true);
     if (activeGemRankTab === "byType") {
       gemRankContentEl.innerHTML = `
-        <p class="save-note" style="text-align:left;margin:0 0 8px;">三池榜已按 v0.6.252 稀有度重算并纳入 Mega 形态：Mega 占队伍唯一 Mega 位、需对应 Mega 石且不可交换（综合已扣 4 分）；次选/备选同样按综合分排序，可含其他精灵的 Mega 形态（标为 Mega 形态，同种本体不重复）。精英 / 联盟每队最多 1 只传说。</p>
+        <p class="save-note" style="text-align:left;margin:0 0 8px;">三池榜已按 v0.6.313 稀有度复核（与 v0.6.252 相同）并纳入 Mega 形态：Mega 占队伍唯一 Mega 位、需对应 Mega 石且不可交换（综合已扣 4 分）；次选/备选同样按综合分排序，可含其他精灵的 Mega 形态（标为 Mega 形态，同种本体不重复）。精英 / 联盟每队最多 1 只传说。</p>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>宝石属性</th><th>传说池首选 (1000碎片)</th><th>稀有池首选 (340碎片)</th><th>罕见 / 普通池首选 (100~170碎片)</th></tr></thead>
@@ -4815,8 +4855,8 @@
     if (!el || !p2d) return;
 
     const dims = [
-      { key: "shiny", rows: p2d.shinyTop5, title: "异色优先", scope: "非传说 · 不含 Mega", tag: "v0.6.252 重算", tone: "gold", desc: "先抓/先刷闪光收益最高的常规宝可梦" },
-      { key: "taste", rows: p2d.tasteTop5, title: "口味优先", scope: "全图鉴 · 含 Mega", tag: "v0.6.252 重算", tone: "cobalt", desc: "最值得优先喂满主味的宝可梦" },
+      { key: "shiny", rows: p2d.shinyTop5, title: "异色优先", scope: "非传说 · 不含 Mega", tag: "v0.6.313 复核", tone: "gold", desc: "先抓/先刷闪光收益最高的常规宝可梦" },
+      { key: "taste", rows: p2d.tasteTop5, title: "口味优先", scope: "全图鉴 · 含 Mega", tag: "v0.6.313 复核", tone: "cobalt", desc: "最值得优先喂满主味的宝可梦" },
       { key: "rank", rows: p2d.rankTop5, title: "宝石进阶优先", scope: "R5 综合 · 含 Mega", tag: "已扣 Mega 位 4 分", tone: "teal", desc: "15 颗宝石投入回报最高（含攒满所需天数；Mega 需 Mega 石且不可交换）" }
     ];
 
